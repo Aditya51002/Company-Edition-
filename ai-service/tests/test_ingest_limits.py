@@ -114,6 +114,29 @@ class SlotTests(unittest.IsolatedAsyncioTestCase):
             await ingest(b"one", "a.txt", "d1")
 
 
+    async def test_the_place_is_free_as_soon_as_the_work_ends(self):
+        release, finished = threading.Event(), threading.Event()
+
+        def slow(texts):
+            release.wait(5)
+            return [VECTOR] * len(texts)
+
+        def stored(**kwargs):
+            finished.set()
+            return ["p"]
+
+        with patch.multiple(rag_store, embed_texts=slow, upsert_document_chunks=stored):
+            task = asyncio.create_task(ingest(b"one", "a.txt", "d1"))
+            await asyncio.sleep(0.05)
+            release.set()
+            # The event loop is held here, so only the worker thread can have freed the place.
+            self.assertTrue(finished.wait(5))
+            time.sleep(0.1)
+            self.assertNotIn("d1", rag_store._active)
+            await task
+            await ingest(b"one", "a.txt", "d1")
+
+
 class ResponsivenessTests(unittest.IsolatedAsyncioTestCase):
     async def client(self):
         return httpx.AsyncClient(transport=httpx.ASGITransport(app=main.app), base_url="http://t", headers={"X-AI-Service-Token": "t"})

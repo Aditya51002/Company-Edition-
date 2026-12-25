@@ -104,7 +104,7 @@ describe('upload hardening', () => {
 		const big = Buffer.alloc(10 * 1024 * 1024 + 1, 'a');
 		const res = await request(app).post(`/api/v1/groups/${groupId}/documents`).set(auth(ownerToken)).attach('documents', big, 'big.pdf');
 		assert.equal(res.status, 413, JSON.stringify(res.body));
-		assert.equal(res.body.message, 'File is too large (max 10 MB)');
+		assert.equal(res.body.message, '"big.pdf": File is too large (max 10 MB)');
 	});
 
 	test('a non-member upload gets 404', async () => {

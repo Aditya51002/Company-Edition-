@@ -253,6 +253,14 @@ def _index_document(
     }
 
 
+def _index_and_free(key: str, *args) -> dict:
+    # Freed here, on the worker thread: a done callback may run only after the caller has the result.
+    try:
+        return _index_document(*args)
+    finally:
+        _active.discard(key)
+
+
 async def ingest_document(
     *,
     document_id: str,
@@ -271,11 +279,11 @@ async def ingest_document(
         deadline = time.monotonic() + INGEST_TIMEOUT_SECONDS
         raw_bytes = await _fetch_bytes(storage_url, content_base64)
         work = asyncio.get_running_loop().run_in_executor(
-            _workers, _index_document, raw_bytes, deadline, document_id, org_id, group_id, filename, mime_type
+            _workers, _index_and_free, key, raw_bytes, deadline, document_id, org_id, group_id, filename, mime_type
         )
     except BaseException:
         _active.discard(key)
         raise
-    # The place is freed when the work ends, not when the caller stops waiting.
-    work.add_done_callback(lambda done: (_active.discard(key), done.cancelled() or done.exception()))
+    # If the caller stops waiting, a later error is still collected here, not dumped unredacted by asyncio.
+    work.add_done_callback(lambda done: done.cancelled() or done.exception())
     return await asyncio.shield(work)

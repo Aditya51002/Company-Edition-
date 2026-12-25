@@ -202,6 +202,38 @@ test('raw error text stored by older versions is not shown', async () => {
 	}
 });
 
+test('one bad file refuses the whole upload, names it, and saves nothing', async () => {
+	const stored = [];
+	const service = createDocumentService({ logger: quiet, provider: { uploadFile: async (file) => { stored.push(file.originalname); throw new Error('stop here'); } } });
+	const file = (originalname, mimetype, content) => ({ originalname, mimetype, buffer: Buffer.from(content), size: content.length });
+	const before = await Document.countDocuments({ orgId: A.orgId });
+	for (const [bad, reason] of [
+		[file('fake.pdf', 'application/pdf', 'MZ program'), /"fake\.pdf": This file is not a real PDF/],
+		[file('old.doc', 'application/msword', 'x'), /"old\.doc": DOC files are no longer accepted/],
+		[file('run.exe', 'application/pdf', 'x'), /"run\.exe": Unsupported file extension/],
+		[file('empty.md', 'text/markdown', ''), /"empty\.md": The file is empty/],
+	]) {
+		const files = [file('good.pdf', 'application/pdf', '%PDF-1.7'), bad];
+		await assert.rejects(service.uploadDocument({ orgId: A.orgId, userId: A.userId, groupId: A.groupId, files }), reason);
+	}
+	assert.deepEqual(stored, []);
+
+	// The same through the API, including what the upload parser itself refuses.
+	for (const [name, content, type, status, message] of [
+		['old.doc', Buffer.from('x'), 'application/msword', 400, /"old\.doc": DOC files/],
+		['photo.png', Buffer.from('x'), 'image/png', 400, /"photo\.png": Unsupported file/],
+		['huge.pdf', Buffer.alloc(10 * 1024 * 1024 + 1, 'a'), 'application/pdf', 413, /"huge\.pdf": File is too large \(max 10 MB\)/],
+		['fake.pdf', Buffer.from('MZ'), 'application/pdf', 400, /"fake\.pdf": This file is not a real PDF/],
+	]) {
+		const res = await request(app).post(`/api/v1/groups/${A.groupId}/documents`).set('Authorization', `Bearer ${A.token}`)
+			.attach('documents', Buffer.from('%PDF-1.7'), { filename: 'good.pdf', contentType: 'application/pdf' })
+			.attach('documents', content, { filename: name, contentType: type });
+		assert.equal(res.status, status, name);
+		assert.match(res.body.message, message);
+	}
+	assert.equal(await Document.countDocuments({ orgId: A.orgId }), before);
+});
+
 test('new uploads must be what their name says, and .doc is refused', async () => {
 	const stored = [];
 	const service = createDocumentService({ logger: quiet, provider: { uploadFile: async (file) => { stored.push(file.originalname); throw new Error('stop here'); } } });
