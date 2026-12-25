@@ -1,5 +1,5 @@
 import multer from 'multer';
-import { UPLOAD_CONSTANTS } from '../constants/upload.js';
+import { DOC_REFUSED, UPLOAD_CONSTANTS } from '../constants/upload.js';
 import { ValidationError } from '../utils/AppError.js';
 
 const storage = multer.memoryStorage();
@@ -7,6 +7,10 @@ const storage = multer.memoryStorage();
 const fileFilter = (req, file, cb) => {
 	const extension = file.originalname.slice(file.originalname.lastIndexOf('.')).toLowerCase();
 	const mimeType = file.mimetype?.toLowerCase();
+
+	if (extension === '.doc') {
+		return cb(new ValidationError(DOC_REFUSED));
+	}
 
 	if (!UPLOAD_CONSTANTS.ALLOWED_EXTENSIONS.includes(extension)) {
 		return cb(new ValidationError('Unsupported file extension'));

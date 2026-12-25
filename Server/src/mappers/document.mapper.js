@@ -14,6 +14,12 @@ function getId(value) {
 	return String(value);
 }
 
+function visibleMetadata(stored) {
+	const metadata = stored?.toObject?.() ?? stored ?? {};
+	if (!metadata.processingError || metadata.errorShown) return metadata;
+	return { ...metadata, processingError: 'This file could not be processed. Try again.' };
+}
+
 export function toDocumentDto(document) {
 	if (!document) return null;
 	return {
@@ -27,6 +33,6 @@ export function toDocumentDto(document) {
 		status: document.processingStatus,
 		groupId: getId(document.group),
 		version: document.version || 1,
-		metadata: document.metadata || {},
+		metadata: visibleMetadata(document.metadata),
 	};
 }

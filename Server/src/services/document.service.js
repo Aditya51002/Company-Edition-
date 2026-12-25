@@ -4,7 +4,8 @@ import GroupMember from '../models/GroupMember.js';
 import mongoose from 'mongoose';
 import { AuthorizationError, ConflictError, DependencyError, NotFoundError, ValidationError } from '../utils/AppError.js';
 import { DOCUMENT_PROCESSING_STATUS, DOCUMENT_PROCESSING_STATUS_VALUES } from '../constants/documentStatus.js';
-import { UPLOAD_CONSTANTS } from '../constants/upload.js';
+import { DOC_REFUSED, UPLOAD_CONSTANTS } from '../constants/upload.js';
+import { assertRealFile } from '../validators/document.validator.js';
 import storageProvider, { signedUrlFor } from '../providers/storage/storage.provider.js';
 import { toDocumentDto } from '../mappers/document.mapper.js';
 import { GROUP_ROLES, isOrgAdmin } from '../constants/roles.js';
@@ -72,6 +73,10 @@ export function createDocumentService({ provider = storageProvider, logger = def
 			const extension = file.originalname.slice(file.originalname.lastIndexOf('.')).toLowerCase();
 			const mimeType = file.mimetype?.toLowerCase();
 
+			if (extension === '.doc') {
+				throw new ValidationError(DOC_REFUSED);
+			}
+
 			if (!UPLOAD_CONSTANTS.ALLOWED_EXTENSIONS.includes(extension)) {
 				throw new ValidationError(`Unsupported file extension: ${extension}`);
 			}
@@ -83,6 +88,8 @@ export function createDocumentService({ provider = storageProvider, logger = def
 			if (file.size > UPLOAD_CONSTANTS.MAX_FILE_SIZE_BYTES) {
 				throw new ValidationError(`File size exceeds the maximum of ${UPLOAD_CONSTANTS.MAX_FILE_SIZE_BYTES} bytes`);
 			}
+
+			assertRealFile(extension, file.buffer);
 
 			logger.info('Document upload started', {
 				groupId: groupId.toString(),

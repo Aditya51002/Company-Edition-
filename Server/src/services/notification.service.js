@@ -314,7 +314,7 @@ export function createNotificationService({ logger = defaultLogger } = {}) {
 				color: 'red',
 				priority: NOTIFICATION_PRIORITY.HIGH,
 				target: { type: 'document', tab: 'documents', groupId: payload.groupId, id: payload.documentId },
-				data: { documentId: payload.documentId, error: payload.error },
+				data: { documentId: payload.documentId, error: payload.error, errorShown: payload.errorShown },
 			});
 		});
 

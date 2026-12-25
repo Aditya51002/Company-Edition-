@@ -32,3 +32,15 @@ export function validateUploadRequest(req) {
 	}
 	return req.files;
 }
+
+// The name and the reported type come from the client: the content has to match them too.
+export function assertRealFile(extension, buffer) {
+	if (!buffer?.length) throw new ValidationError('The file is empty');
+	if (extension === '.pdf') {
+		if (!buffer.subarray(0, 1024).includes('%PDF-')) throw new ValidationError('This file is not a real PDF');
+	} else if (extension === '.docx') {
+		if (buffer.subarray(0, 4).toString('latin1') !== 'PK\x03\x04') throw new ValidationError('This file is not a real DOCX');
+	} else if (buffer.includes(0)) {
+		throw new ValidationError('This file is not a text file. Save it as UTF-8 text');
+	}
+}
