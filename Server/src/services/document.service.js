@@ -4,7 +4,8 @@ import GroupMember from '../models/GroupMember.js';
 import mongoose from 'mongoose';
 import { AuthorizationError, ConflictError, DependencyError, NotFoundError, ValidationError } from '../utils/AppError.js';
 import { DOCUMENT_PROCESSING_STATUS, DOCUMENT_PROCESSING_STATUS_VALUES } from '../constants/documentStatus.js';
-import { UPLOAD_CONSTANTS } from '../constants/upload.js';
+import { DOC_REFUSED, UPLOAD_CONSTANTS } from '../constants/upload.js';
+import { assertRealFile } from '../validators/document.validator.js';
 import storageProvider, { signedUrlFor } from '../providers/storage/storage.provider.js';
 import { toDocumentDto } from '../mappers/document.mapper.js';
 import { GROUP_ROLES, isOrgAdmin } from '../constants/roles.js';
@@ -43,6 +44,30 @@ async function ensureGroupAccess({ orgId, userId, groupId }) {
 	return { group, membership };
 }
 
+// Everything that can be wrong with a file is found before any file of the upload is stored.
+function assertAcceptableFile(file) {
+	const extension = file.originalname.slice(file.originalname.lastIndexOf('.')).toLowerCase();
+	const mimeType = file.mimetype?.toLowerCase();
+
+	if (extension === '.doc') {
+		throw new ValidationError(DOC_REFUSED);
+	}
+
+	if (!UPLOAD_CONSTANTS.ALLOWED_EXTENSIONS.includes(extension)) {
+		throw new ValidationError(`Unsupported file extension: ${extension}`);
+	}
+
+	if (!UPLOAD_CONSTANTS.ALLOWED_MIME_TYPES.includes(mimeType)) {
+		throw new ValidationError(`Unsupported MIME type: ${mimeType}`);
+	}
+
+	if (file.size > UPLOAD_CONSTANTS.MAX_FILE_SIZE_BYTES) {
+		throw new ValidationError(`File size exceeds the maximum of ${UPLOAD_CONSTANTS.MAX_FILE_SIZE_BYTES} bytes`);
+	}
+
+	assertRealFile(extension, file.buffer);
+}
+
 export function createDocumentService({ provider = storageProvider, logger = defaultLogger } = {}) {
 	assertLogger(logger);
 
@@ -67,22 +92,17 @@ export function createDocumentService({ provider = storageProvider, logger = def
 			throw new AuthorizationError('You do not have permission to upload documents to this group');
 		}
 
+		for (const file of files) {
+			try {
+				assertAcceptableFile(file);
+			} catch (error) {
+				throw new ValidationError(`"${file.originalname}": ${error.message}`);
+			}
+		}
+
 		const createdDocs = [];
 		for (const file of files) {
-			const extension = file.originalname.slice(file.originalname.lastIndexOf('.')).toLowerCase();
 			const mimeType = file.mimetype?.toLowerCase();
-
-			if (!UPLOAD_CONSTANTS.ALLOWED_EXTENSIONS.includes(extension)) {
-				throw new ValidationError(`Unsupported file extension: ${extension}`);
-			}
-
-			if (!UPLOAD_CONSTANTS.ALLOWED_MIME_TYPES.includes(mimeType)) {
-				throw new ValidationError(`Unsupported MIME type: ${mimeType}`);
-			}
-
-			if (file.size > UPLOAD_CONSTANTS.MAX_FILE_SIZE_BYTES) {
-				throw new ValidationError(`File size exceeds the maximum of ${UPLOAD_CONSTANTS.MAX_FILE_SIZE_BYTES} bytes`);
-			}
 
 			logger.info('Document upload started', {
 				groupId: groupId.toString(),

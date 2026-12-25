@@ -1,4 +1,5 @@
 import hashlib
+import logging
 import math
 import uuid
 from functools import lru_cache
@@ -7,6 +8,8 @@ from typing import Any
 from qdrant_client import QdrantClient, models
 
 from app.config import settings
+
+logger = logging.getLogger("collix")
 
 VECTOR_DIMENSION = 384
 TENANT_FIELD = "groupId"
@@ -231,6 +234,14 @@ def _scroll_point_ids(client: QdrantClient, org_id: str, group_id: str, document
             return point_ids
 
 
+def _remove_added(client: QdrantClient, collection_name: str, added: list[str]) -> None:
+    """A failed upload leaves nothing half indexed. If Qdrant is down, the retry or the backend removes it."""
+    try:
+        client.delete(collection_name=collection_name, points_selector=models.PointIdsList(points=added), wait=True)
+    except Exception:
+        logger.warning("Could not remove the points of a failed upload")
+
+
 def upsert_document_chunks(
     *,
     org_id: str,
@@ -265,6 +276,7 @@ def upsert_document_chunks(
         )
 
     # Upload in bounded batches. Stable IDs make retries safe after a partial upload.
+    client, old_ids, sent = None, None, 0
     try:
         client = get_qdrant_client()
         old_ids = set(_scroll_point_ids(client, org_id, group_id, document_id))
@@ -274,6 +286,7 @@ def upsert_document_chunks(
                 points=points[start : start + BATCH_SIZE],
                 wait=True,
             )
+            sent = start + BATCH_SIZE
         stale_ids = old_ids.difference(point_ids)
         if stale_ids:
             client.delete(
@@ -282,6 +295,10 @@ def upsert_document_chunks(
                 wait=True,
             )
     except Exception as exc:
+        if sent:  # the batch that failed may have been stored too
+            added = [i for i in point_ids[: sent + BATCH_SIZE] if i not in old_ids]
+            if added:
+                _remove_added(client, collection_name, added)
         _classify_qdrant_error(exc, "Qdrant document upsert failed")
     return point_ids
 

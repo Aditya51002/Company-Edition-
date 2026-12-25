@@ -7,8 +7,16 @@ function getId(value) {
 	return value?.id || value?._id?.toString?.() || value?._id || value?.toString?.();
 }
 
+// Failure notices stored by older versions carry raw error text. It is never sent out.
+function visibleText({ type, message, data }) {
+	if (type !== 'DOCUMENT_FAILED' || data?.errorShown) return { message, data: data || {} };
+	const { error: _raw, ...rest } = data || {};
+	return { message: 'A file could not be processed. Open Documents to try it again.', data: rest };
+}
+
 export function toNotificationDto(notification) {
 	if (!notification) return null;
+	const { message, data } = visibleText(notification);
 
 	const id = getId(notification);
 	return {
@@ -19,7 +27,7 @@ export function toNotificationDto(notification) {
 		category: notification.category,
 		type: notification.type,
 		title: notification.title,
-		message: notification.message,
+		message,
 		icon: notification.icon || 'bell',
 		color: notification.color || 'blue',
 		priority: notification.priority || 'normal',
@@ -32,7 +40,7 @@ export function toNotificationDto(notification) {
 			groupId: notification.group ? getId(notification.group) : null,
 			id: null,
 		},
-		data: notification.data || {},
+		data,
 		createdAt: notification.createdAt,
 		updatedAt: notification.updatedAt,
 	};

@@ -2,6 +2,7 @@ import 'dotenv/config';
 import { createServer } from 'node:http';
 import connectDatabase from './src/config/database.js';
 import app from './src/app.js';
+import documentProcessor from './src/services/rag/documentProcessor.service.js';
 import { initializeSocketServer } from './src/socket/index.js';
 
 const PORT = process.env.PORT || 5000;
@@ -11,6 +12,7 @@ async function startServer() {
 		throw new Error('AI_SERVICE_TOKEN is not defined');
 	}
 	await connectDatabase();
+	await documentProcessor.resumePending();
 	const httpServer = createServer(app);
 	initializeSocketServer(httpServer);
 	httpServer.listen(PORT, () => {

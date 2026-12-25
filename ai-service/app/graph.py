@@ -1,3 +1,4 @@
+import asyncio
 import re
 from functools import lru_cache
 from typing import Any, TypedDict
@@ -265,7 +266,8 @@ def compute_confidence(citations: list[dict[str, Any]], passing_count: int) -> d
 
 async def stream_rag_ask(initial_state: RagState):
     yield {"event": "thinking", "data": {"phase": "retrieving_context"}}
-    retrieved = retrieve_node(initial_state)
+    # The search and the question's embedding are blocking calls: keep them off the event loop.
+    retrieved = await asyncio.to_thread(retrieve_node, initial_state)
     state: RagState = {**initial_state, **retrieved}
     prompt_state = build_prompt_node(state)
     state = {**state, **prompt_state}

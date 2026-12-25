@@ -1,11 +1,10 @@
 export const FILE_VALIDATION_CONSTANTS = Object.freeze({
-  MAX_FILE_SIZE_BYTES: 20 * 1024 * 1024, // 20MB
+  MAX_FILE_SIZE_BYTES: 10 * 1024 * 1024, // 10MB, as on the server
   MAX_FILES_AT_ONCE: 5,
   ALLOWED_EXTENSIONS: ['.pdf', '.docx', '.txt', '.md'],
   ALLOWED_MIME_TYPES: [
     'application/pdf',
     'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-    'application/msword',
     'text/plain',
     'text/markdown',
   ],
@@ -38,7 +37,7 @@ export function validateFilesForUpload(fileList, existingDocuments = []) {
     if (file.size > FILE_VALIDATION_CONSTANTS.MAX_FILE_SIZE_BYTES) {
       return {
         valid: false,
-        error: `File "${file.name}" exceeds the maximum allowed size of 20MB.`,
+        error: `File "${file.name}" exceeds the maximum allowed size of 10MB.`,
       };
     }
 

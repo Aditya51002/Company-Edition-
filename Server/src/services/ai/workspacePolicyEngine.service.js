@@ -59,7 +59,7 @@ export function getBlockedCapabilities(aiConfiguration = {}) {
 
 export function resolveMaxOutputTokens(requestedIntents = []) {
 	if (!Array.isArray(requestedIntents) || requestedIntents.length === 0) {
-		return AI_CONFIG.maxTokens || 1024;
+		return AI_CONFIG.maxTokens;
 	}
 
 	let minTokens = Infinity;
@@ -70,7 +70,7 @@ export function resolveMaxOutputTokens(requestedIntents = []) {
 		}
 	}
 
-	return minTokens === Infinity ? AI_CONFIG.maxTokens || 1024 : minTokens;
+	return minTokens === Infinity ? AI_CONFIG.maxTokens : minTokens;
 }
 
 export function createWorkspacePolicyEngine({ logger = defaultLogger } = {}) {

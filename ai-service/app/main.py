@@ -1,3 +1,4 @@
+import asyncio
 import json
 import secrets
 from contextlib import asynccontextmanager
@@ -10,7 +11,7 @@ from pydantic import BaseModel, Field, field_validator
 from app.config import settings
 from app.errors import public_message, redact
 from app.graph import compute_confidence, rag_graph, stream_rag_ask
-from app.rag_store import get_embeddings, ingest_document
+from app.rag_store import FileRejected, IngestBusy, get_embeddings, ingest_document
 from app.qdrant_store import (
     QdrantConfigurationError,
     QdrantUnavailableError,
@@ -123,6 +124,10 @@ async def ingest(req: IngestRequest, _auth: None = Depends(require_backend_token
             storage_url=req.storageUrl,
             content_base64=req.contentBase64,
         )
+    except FileRejected as exc:
+        raise HTTPException(status_code=422, detail={"code": "FILE_REJECTED", "message": str(exc)}) from exc
+    except IngestBusy as exc:
+        raise HTTPException(status_code=503, detail={"code": "BUSY"}) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=redact(str(exc))) from exc
     except QdrantConfigurationError as exc:
@@ -197,7 +202,8 @@ async def workspace_prompt(req: WorkspacePromptRequest, _auth: None = Depends(re
 @app.post("/delete-document")
 async def delete_document(req: DeleteDocumentRequest, _auth: None = Depends(require_backend_token)):
     try:
-        deleted_count = delete_document_vectors(
+        deleted_count = await asyncio.to_thread(
+            delete_document_vectors,
             org_id=req.orgId,
             group_id=req.groupId,
             document_id=req.documentId,

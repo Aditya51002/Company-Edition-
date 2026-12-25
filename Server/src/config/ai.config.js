@@ -6,7 +6,7 @@ export const AI_CONFIG = Object.freeze({
 	provider: process.env.AI_PROVIDER || 'groq',
 	model: process.env.GROQ_MODEL || 'openai/gpt-oss-20b',
 	temperature: parseFloat(process.env.AI_TEMPERATURE || '0.2'),
-	maxTokens: parseInt(process.env.AI_MAX_TOKENS || '1024', 10),
+	maxTokens: parseInt(process.env.AI_MAX_TOKENS || '2500', 10),
 	topP: parseFloat(process.env.AI_TOP_P || '1.0'),
 	timeoutMs: parseInt(process.env.AI_TIMEOUT_MS || '30000', 10),
 

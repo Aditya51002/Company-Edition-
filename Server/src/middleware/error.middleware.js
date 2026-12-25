@@ -54,7 +54,8 @@ function normalizeJwtError(error) {
 
 function normalizeMulterError(error) {
 	const statusCode = error.code === 'LIMIT_FILE_SIZE' ? 413 : 400;
-	const message = error.code === 'LIMIT_FILE_SIZE' ? 'File is too large (max 10 MB)' : error.message;
+	const tooLarge = `${error.fileName ? `"${error.fileName}": ` : ''}File is too large (max 10 MB)`;
+	const message = error.code === 'LIMIT_FILE_SIZE' ? tooLarge : error.message;
 	return { statusCode, code: error.code || 'UPLOAD_ERROR', message };
 }
 
