@@ -8,6 +8,7 @@ import { AuthorizationError, ConflictError, NotFoundError, ValidationError } fro
 import defaultLogger, { assertLogger } from '../utils/logger.js';
 import audit from './audit.service.js';
 import { closeGroupRoom, removeUserFromGroupRoom } from '../socket/realtime.js';
+import { fromParent } from '../models/plugins/requireOrgFilter.js';
 
 export const GENERAL_DEPARTMENT_NAME = 'General';
 
@@ -103,7 +104,7 @@ export function createDepartmentService({ logger = defaultLogger } = {}) {
 	async function listDepartments({ orgId }) {
 		const departments = await Department.find({ orgId, archived: false })
 			.sort({ name: 1 })
-			.populate('managerIds', 'name loginId')
+			.populate(fromParent('managerIds', 'name loginId'))
 			.lean();
 		// shortcut: one count per department; switch to an aggregate if companies have hundreds of departments
 		return Promise.all(departments.map(async (department) => ({

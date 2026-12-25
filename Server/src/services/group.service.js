@@ -15,6 +15,7 @@ import { requireOrgGroup, requireOrgUser } from './orgScope.service.js';
 import Department from '../models/Department.js';
 import audit from './audit.service.js';
 import { closeGroupRoom, removeUserFromGroupRoom } from '../socket/realtime.js';
+import { fromParent } from '../models/plugins/requireOrgFilter.js';
 
 function idString(value) {
 	return value?.toString();
@@ -134,7 +135,7 @@ export function createGroupService({ logger = defaultLogger } = {}) {
 
 	async function getAIConfiguration({ orgId, groupId, requesterId }) {
 		await verifyMemberAccess({ orgId, groupId, userId: requesterId });
-		const group = await Group.findOne({ _id: groupId, orgId }).populate('promptTemplate').lean();
+		const group = await Group.findOne({ _id: groupId, orgId }).populate(fromParent('promptTemplate')).lean();
 		return {
 			aiConfiguration: group.aiConfiguration || {},
 			promptTemplate: group.promptTemplate || null,
@@ -153,12 +154,12 @@ export function createGroupService({ logger = defaultLogger } = {}) {
 			{ _id: groupId, orgId },
 			{ $set: { aiConfiguration, promptTemplate: template._id } },
 			{ new: true },
-		).populate('promptTemplate');
+		).populate(fromParent('promptTemplate'));
 		eventBus.publish('AI_CONFIGURATION_UPDATED', { orgId: idString(orgId), groupId: idString(groupId), actorId: idString(actorId) });
 		return { group, promptTemplate: template };
 	}
 
-	async function joinGroup({ orgId, user, groupId }) {
+	async function joinGroup({ orgId, user, groupId, ip }) {
 		const group = await requireOrgGroup(orgId, groupId);
 		if (!isDiscoverableBy(group, user)) throw new AuthorizationError('This group requires an invitation');
 		const existing = await GroupMember.findOne({ orgId, group: groupId, user: user._id });
@@ -166,6 +167,7 @@ export function createGroupService({ logger = defaultLogger } = {}) {
 		if (existing) return existing;
 		try {
 			const membership = await GroupMember.create({ orgId, group: groupId, user: user._id });
+			audit.record({ orgId, actorId: user._id, action: 'group.member_joined', targetType: 'group', targetId: groupId, meta: { userId: idString(user._id) }, ip });
 			eventBus.publish('MEMBER_JOINED', { orgId: idString(orgId), groupId: idString(groupId), userId: idString(user._id), userName: user.name });
 			return membership;
 		} catch (error) {
@@ -174,7 +176,7 @@ export function createGroupService({ logger = defaultLogger } = {}) {
 		}
 	}
 
-	async function addMember({ orgId, groupId, actorId, userId, role = GROUP_ROLES.MEMBER }) {
+	async function addMember({ orgId, groupId, actorId, userId, role = GROUP_ROLES.MEMBER, ip }) {
 		validateGroupRole(role);
 		if (role === GROUP_ROLES.OWNER) throw new ValidationError('Ownership cannot be assigned by adding a member');
 		const actorMembership = await requirePermission(orgId, groupId, actorId, 'MANAGE_MEMBERS');
@@ -194,6 +196,7 @@ export function createGroupService({ logger = defaultLogger } = {}) {
 			membership = await GroupMember.create({ orgId, group: groupId, user: userId, role });
 		}
 		eventBus.publish('MEMBER_JOINED', { orgId: idString(orgId), groupId: idString(groupId), userId: idString(userId), userName: target.name });
+		audit.record({ orgId, actorId, action: 'group.member_added', targetType: 'group', targetId: groupId, meta: { userId: idString(userId), role }, ip });
 		return membership;
 	}
 
@@ -208,7 +211,7 @@ export function createGroupService({ logger = defaultLogger } = {}) {
 	async function listMembers({ orgId, groupId, requesterId }) {
 		await verifyMemberAccess({ orgId, groupId, userId: requesterId });
 		const members = await GroupMember.find({ orgId, group: groupId, banned: false })
-			.populate('user', 'name username loginId email presence accountStatus')
+			.populate(fromParent('user', 'name username loginId email presence accountStatus'))
 			.sort({ joinedAt: 1 })
 			.lean();
 
@@ -330,12 +333,13 @@ export function createGroupService({ logger = defaultLogger } = {}) {
 		await Group.updateOne({ _id: group._id, orgId }, { $set: { owner: newOwnerId } });
 	}
 
-	async function transferGroupOwnership({ orgId, groupId, actor, userId }) {
+	async function transferGroupOwnership({ orgId, groupId, actor, userId, ip }) {
 		const { group } = await requireGroupManager({ orgId, groupId, actor, allowGroupAdmin: false });
 		await requireOrgUser(orgId, userId);
 		const targetMembership = await GroupMember.findOne({ orgId, group: groupId, user: userId, banned: false });
 		if (!targetMembership) throw new ValidationError('The new owner must be a member of the group');
 		await assignGroupOwner({ orgId, group, newOwnerId: userId });
+		audit.record({ orgId, actorId: actor._id, action: 'group.ownership_transferred', targetType: 'group', targetId: groupId, meta: { to: idString(userId) }, ip });
 		return requireOrgGroup(orgId, groupId);
 	}
 

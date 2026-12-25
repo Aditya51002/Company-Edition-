@@ -10,6 +10,7 @@ import { ORG_ROLES } from '../constants/roles.js';
 import { AuthenticationError, ConflictError, ValidationError } from '../utils/AppError.js';
 import defaultLogger, { assertLogger } from '../utils/logger.js';
 import audit from './audit.service.js';
+import { JWT_ALGORITHM } from '../config/jwt.js';
 import { requireOrgGroup } from './orgScope.service.js';
 import { buildDepartmentDocs, GENERAL_DEPARTMENT_NAME } from './department.service.js';
 import { revokeUserSessions } from '../socket/realtime.js';
@@ -17,6 +18,29 @@ import { revokeUserSessions } from '../socket/realtime.js';
 const SALT_ROUNDS = 10;
 const ORG_CACHE_TTL_MS = 60_000;
 const GENERIC_LOGIN_ERROR = 'Invalid workspace, login ID or password';
+export const TEMP_PASSWORD_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const TEMP_PASSWORD_EXPIRED = 'Your temporary password has expired. Ask an admin for a new one';
+
+const isExpiredTemporary = (user) => Boolean(user.mustChangePassword && user.tempPasswordExpiresAt && user.tempPasswordExpiresAt <= new Date());
+
+// Temporary passwords issued before they could expire get 7 days, counted from the first start.
+export async function startTemporaryPasswordClock() {
+	const { modifiedCount } = await User.updateMany(
+		// Not owners: nobody can reset an owner's password, so theirs must not run out.
+		{ mustChangePassword: true, tempPasswordExpiresAt: null, orgRole: { $ne: ORG_ROLES.OWNER } },
+		{ $set: { tempPasswordExpiresAt: new Date(Date.now() + TEMP_PASSWORD_TTL_MS) } },
+	).setOptions({ skipOrgFilter: true }); // every company's users
+	if (modifiedCount) defaultLogger.info('Old temporary passwords now expire in 7 days', { count: modifiedCount });
+}
+
+// For a new socket: has access ended since its token was checked? Reads the database, not the caches.
+export async function isSessionCurrent(user) {
+	const [current, organization] = await Promise.all([
+		User.findOne({ _id: user._id, orgId: user.orgId }).select('accountStatus tokenVersion').lean(),
+		Organization.findById(user.orgId).select('status').lean(),
+	]);
+	return current?.accountStatus === 'active' && current.tokenVersion === user.tokenVersion && organization?.status === 'active';
+}
 // Compared against when the user does not exist, so response time does not reveal which part was wrong.
 const DUMMY_PASSWORD_HASH = bcrypt.hashSync('collix-timing-equalizer', SALT_ROUNDS);
 
@@ -62,12 +86,12 @@ function generateToken(user) {
 			mcp: Boolean(user.mustChangePassword),
 		},
 		getJwtSecret(),
-		{ expiresIn: process.env.JWT_EXPIRES_IN || '12h' },
+		{ expiresIn: process.env.JWT_EXPIRES_IN || '12h', algorithm: JWT_ALGORITHM },
 	);
 }
 
 function verifyToken(token) {
-	return jwt.verify(token, getJwtSecret());
+	return jwt.verify(token, getJwtSecret(), { algorithms: [JWT_ALGORITHM] });
 }
 
 // shortcut: in-process cache, single instance only; move to Redis before scaling out
@@ -194,40 +218,55 @@ export function createAuthService({ logger = defaultLogger } = {}) {
 		return { token: generateToken(user), user: sanitizeUser(user), organization: toOrganizationSummary(organization) };
 	}
 
-	async function loginUser({ orgSlug, loginId, password }) {
+	async function loginUser({ orgSlug, loginId, password }, { ip } = {}) {
 		const organization = await Organization.findOne({ slug: orgSlug, status: 'active' }).lean();
 		const user = organization
 			? await User.findOne({ orgId: organization._id, loginId }).select('+passwordHash')
 			: null;
 		const passwordMatches = await comparePassword(password, user?.passwordHash || DUMMY_PASSWORD_HASH);
-		if (!user || !passwordMatches || user.accountStatus !== 'active') {
-			throw new AuthenticationError(GENERIC_LOGIN_ERROR);
+		let failure = null;
+		if (!user) failure = 'unknown_account';
+		else if (!passwordMatches) failure = 'wrong_password';
+		else if (user.accountStatus !== 'active') failure = 'deactivated';
+		else if (isExpiredTemporary(user)) failure = 'temporary_password_expired';
+		if (failure) {
+			// Only for a real company, and without anything that was typed: a password can be typed into the wrong box.
+			if (organization) {
+				audit.record({ orgId: organization._id, action: 'auth.login_failed', targetType: 'user', targetId: user?._id, meta: { reason: failure }, ip });
+			}
+			// Saying it expired is safe: only someone who knows the password gets this far.
+			throw new AuthenticationError(failure === 'temporary_password_expired' ? TEMP_PASSWORD_EXPIRED : GENERIC_LOGIN_ERROR);
 		}
 		user.lastLoginAt = new Date();
 		await user.save();
+		audit.record({ orgId: organization._id, actorId: user._id, action: 'auth.login', targetType: 'user', targetId: user._id, ip });
 		return { token: generateToken(user), user: sanitizeUser(user), organization: toOrganizationSummary(organization) };
 	}
 
-	async function changePassword({ user, currentPassword, newPassword }) {
+	async function changePassword({ user, currentPassword, newPassword, ip }) {
 		const account = await User.findOne({ _id: user._id, orgId: user.orgId }).select('+passwordHash');
 		// 400, not 401: a wrong current password must not log the user out on the client.
 		if (!account || !(await comparePassword(currentPassword, account.passwordHash))) {
 			throw new ValidationError('Current password is incorrect');
 		}
+		if (isExpiredTemporary(account)) throw new ValidationError(TEMP_PASSWORD_EXPIRED);
 		if (currentPassword === newPassword) throw new ValidationError('New password must be different from the current password');
 		account.passwordHash = await hashPassword(newPassword);
 		account.mustChangePassword = false;
+		account.tempPasswordExpiresAt = null;
 		account.passwordChangedAt = new Date();
 		account.tokenVersion += 1;
 		await account.save();
 		revokeUserSessions(account._id, 'password_changed');
+		audit.record({ orgId: account.orgId, actorId: account._id, action: 'auth.password_changed', targetType: 'user', targetId: account._id, ip });
 		return { token: generateToken(account), user: sanitizeUser(account) };
 	}
 
 	// shortcut: bumping tokenVersion ends every session of this user, not just this one; add per-session ids if needed
-	async function logoutUser({ user }) {
+	async function logoutUser({ user, ip }) {
 		await User.updateOne({ _id: user._id, orgId: user.orgId }, { $inc: { tokenVersion: 1 } });
 		revokeUserSessions(user._id, 'logged_out');
+		audit.record({ orgId: user.orgId, actorId: user._id, action: 'auth.logout', targetType: 'user', targetId: user._id, ip });
 	}
 
 	async function searchUsers({ orgId, query, currentUserId, groupId, limit = 10 }) {

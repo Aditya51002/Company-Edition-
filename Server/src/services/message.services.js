@@ -8,6 +8,7 @@ import { validateMessageInput, validatePagination } from '../validators/message.
 import eventBus from './eventBus.service.js';
 import { requireOrgGroup } from './orgScope.service.js';
 import User from '../models/User.js';
+import { fromParent } from '../models/plugins/requireOrgFilter.js';
 
 export function createMessageService({ indexer, logger = defaultLogger } = {}) {
 	assertLogger(logger);
@@ -70,7 +71,7 @@ export function createMessageService({ indexer, logger = defaultLogger } = {}) {
 		const items = await Message.find({ orgId, group: groupId })
 			.sort({ createdAt: -1, _id: -1 })
 			.limit(safeLimit)
-			.populate('sender', 'name username avatar')
+			.populate(fromParent('sender', 'name username avatar'))
 			.lean();
 		return items.reverse();
 	}
@@ -81,7 +82,7 @@ export function createMessageService({ indexer, logger = defaultLogger } = {}) {
 		const filter = { orgId, group: groupId };
 		const [items, total] = await Promise.all([
 			Message.find(filter).sort({ createdAt: -1, _id: -1 }).skip((pagination.page - 1) * pagination.limit).limit(pagination.limit)
-				.populate('sender', 'name username loginId avatar presence accountStatus').populate('readBy.user', 'name username avatar').lean(),
+				.populate(fromParent('sender', 'name username loginId avatar presence accountStatus')).populate(fromParent('readBy.user', 'name username avatar')).lean(),
 			Message.countDocuments(filter),
 		]);
 		return { items: items.reverse(), ...pagination, total, totalPages: Math.ceil(total / pagination.limit), hasNextPage: pagination.page * pagination.limit < total };

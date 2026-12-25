@@ -7,7 +7,7 @@ import { isOrgAdmin, ORG_ROLES, outranks } from '../constants/roles.js';
 import { validateCreateUser } from '../validators/org.validator.js';
 import { AuthorizationError, ConflictError, NotFoundError, ValidationError } from '../utils/AppError.js';
 import defaultLogger, { assertLogger } from '../utils/logger.js';
-import { escapeRegex, hashPassword, invalidateOrganizationCache } from './auth.service.js';
+import { TEMP_PASSWORD_TTL_MS, escapeRegex, hashPassword, invalidateOrganizationCache } from './auth.service.js';
 import audit from './audit.service.js';
 import { invalidateAccountStatus } from './accountStatus.service.js';
 import groupService from './group.service.js';
@@ -16,6 +16,7 @@ import Department from '../models/Department.js';
 import { requireOrgUser } from './orgScope.service.js';
 import { revokeUserSessions } from '../socket/realtime.js';
 import { isPublicError, toPublicError } from '../utils/publicError.js';
+import { fromParent } from '../models/plugins/requireOrgFilter.js';
 
 // 12 URL-safe characters from 9 random bytes. Returned to the admin once; only the hash is stored.
 // Starts with a letter or digit so spreadsheets never read the credentials CSV cell as a formula.
@@ -109,6 +110,7 @@ export function createOrgService({ logger = defaultLogger, groups = groupService
 				departmentIds: departmentChange.departmentIds,
 				passwordHash: await hashPassword(temporaryPassword),
 				mustChangePassword: true,
+				tempPasswordExpiresAt: new Date(Date.now() + TEMP_PASSWORD_TTL_MS),
 				createdBy: actor._id,
 			});
 		} catch (error) {
@@ -155,6 +157,7 @@ export function createOrgService({ logger = defaultLogger, groups = groupService
 		const temporaryPassword = generateTemporaryPassword();
 		target.passwordHash = await hashPassword(temporaryPassword);
 		target.mustChangePassword = true;
+		target.tempPasswordExpiresAt = new Date(Date.now() + TEMP_PASSWORD_TTL_MS);
 		target.tokenVersion += 1;
 		await target.save();
 		revokeUserSessions(target._id, 'password_reset');
@@ -195,6 +198,8 @@ export function createOrgService({ logger = defaultLogger, groups = groupService
 		const owner = await requireOrgUser(orgId, actor._id);
 		if (owner.orgRole !== ORG_ROLES.OWNER) throw new AuthorizationError('Only the company owner can transfer ownership');
 
+		// Nobody can reset the owner's password, so an owner must not be on one that expires.
+		if (target.mustChangePassword) throw new ValidationError('This person must sign in and choose their own password first');
 		target.orgRole = ORG_ROLES.OWNER;
 		owner.orgRole = ORG_ROLES.ADMIN;
 		target.tokenVersion += 1;
@@ -283,7 +288,7 @@ export function createOrgService({ logger = defaultLogger, groups = groupService
 				.sort({ createdAt: -1, _id: -1 })
 				.skip((page - 1) * limit)
 				.limit(limit)
-				.populate('actorId', 'name loginId')
+				.populate(fromParent('actorId', 'name loginId'))
 				.lean(),
 			AuditLog.countDocuments({ orgId }),
 		]);

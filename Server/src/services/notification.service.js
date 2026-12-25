@@ -7,6 +7,7 @@ import eventBus from './eventBus.service.js';
 import { getIO } from '../socket/index.js';
 import { NOTIFICATION_CATEGORIES, NOTIFICATION_PRIORITY, NOTIFICATION_STATUS, NOTIFICATION_TYPES } from '../constants/notificationCategories.js';
 import defaultLogger from '../utils/logger.js';
+import { fromParent } from '../models/plugins/requireOrgFilter.js';
 
 export function createNotificationService({ logger = defaultLogger } = {}) {
 	function emitSocketNotification(recipientId, event, data) {
@@ -107,7 +108,7 @@ export function createNotificationService({ logger = defaultLogger } = {}) {
 			});
 		}
 
-		await notification.populate(['actor', 'group']);
+		await notification.populate([fromParent('actor'), fromParent('group')]);
 		const dto = toNotificationDto(notification);
 
 		// Socket emit
@@ -176,7 +177,7 @@ export function createNotificationService({ logger = defaultLogger } = {}) {
 				.sort({ createdAt: -1 })
 				.skip((pageNum - 1) * limitNum)
 				.limit(limitNum)
-				.populate(['actor', 'group'])
+				.populate([fromParent('actor'), fromParent('group')])
 				.lean(),
 			Notification.countDocuments(query),
 			Notification.countDocuments({ orgId, recipient: userId, status: NOTIFICATION_STATUS.UNREAD }),
@@ -203,7 +204,7 @@ export function createNotificationService({ logger = defaultLogger } = {}) {
 			{ _id: notificationId, orgId, recipient: userId },
 			{ $set: { status: NOTIFICATION_STATUS.READ, readAt: new Date() } },
 			{ new: true }
-		).populate(['actor', 'group']);
+		).populate([fromParent('actor'), fromParent('group')]);
 
 		if (!notification) return null;
 		const dto = toNotificationDto(notification);

@@ -34,6 +34,14 @@ export function registerChatSocketHandlers({
 		await assertAccountActive(orgId, userId);
 		const membership = await groupService.verifyMemberAccess({ orgId, groupId: roomId, userId });
 		await socket.join(groupRoom(roomId));
+		// Access may have ended between the check and the join, after the removal had already emptied the room.
+		try {
+			await assertAccountActive(orgId, userId);
+			await groupService.verifyMemberAccess({ orgId, groupId: roomId, userId });
+		} catch (error) {
+			await socket.leave(groupRoom(roomId));
+			throw error;
+		}
 		return { groupId: roomId, role: membership.role };
 	});
 

@@ -78,7 +78,7 @@ const listMembers = asyncHandler(async (req, res) => {
 });
 
 const join = asyncHandler(async (req, res) => {
-	const membership = await groupService.joinGroup({ orgId: req.auth.orgId, groupId: req.params.groupId, user: req.user });
+	const membership = await groupService.joinGroup({ orgId: req.auth.orgId, groupId: req.params.groupId, user: req.user, ip: req.ip });
 	return created(res, { message: 'Joined group successfully', data: { membership: { id: membership._id.toString(), role: membership.role, joinedAt: membership.joinedAt } } });
 });
 
@@ -93,6 +93,7 @@ const addMember = asyncHandler(async (req, res) => {
 		groupId: req.params.groupId,
 		actorId: req.user._id,
 		userId: req.body.userId,
+		ip: req.ip,
 		role: req.body.role,
 	});
 	return created(res, { message: 'Member added successfully', data: { member: toMemberDto(membership) } });
@@ -109,7 +110,7 @@ const archive = asyncHandler(async (req, res) => {
 });
 
 const transferOwnership = asyncHandler(async (req, res) => {
-	const group = await groupService.transferGroupOwnership({ orgId: req.auth.orgId, groupId: req.params.groupId, actor: req.user, userId: req.body.userId });
+	const group = await groupService.transferGroupOwnership({ orgId: req.auth.orgId, groupId: req.params.groupId, actor: req.user, userId: req.body.userId, ip: req.ip });
 	return success(res, { message: 'Group ownership transferred', data: { group: toGroupDto(group) } });
 });
 

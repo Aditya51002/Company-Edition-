@@ -1,6 +1,7 @@
 import { Server } from 'socket.io';
 import { createSocketConfig } from '../config/socket.js';
 import createSocketAuthMiddleware from '../middleware/socketAuth.middleware.js';
+import { isSessionCurrent } from '../services/auth.service.js';
 import { toRealtimeUserDto } from '../mappers/user.mapper.js';
 import { limitMessages } from '../services/rateLimit.service.js';
 import groupService from '../services/group.service.js';
@@ -61,7 +62,9 @@ function disconnectAtTokenExpiry(socket) {
 	check();
 }
 
-export function registerConnectionHandlers(io, { groups, messages, presence, ai, rateLimitGuard = limitSocketEvents, logger }) {
+export function registerConnectionHandlers(io, {
+	groups, messages, presence, ai, rateLimitGuard = limitSocketEvents, stillAllowed = isSessionCurrent, logger,
+}) {
 	// Presence only ever reaches the user's own company room.
 	function broadcastPresence(user, status) {
 		io.to(`org:${user.orgId}`).emit(SOCKET_EVENTS.PRESENCE_UPDATE, { user: toRealtimeUserDto(user), status });
@@ -74,6 +77,12 @@ export function registerConnectionHandlers(io, { groups, messages, presence, ai,
 		const presenceState = presence.markConnected({ orgId, userId: socket.user._id, socketId: socket.id });
 		if (presenceState.becameOnline) broadcastPresence(socket.user, presenceState.status);
 		logger.info('Socket connected', { socketId: socket.id, userId: socket.user._id.toString() });
+		// Access may have ended while connecting, before this socket was in the room that gets disconnected.
+		void stillAllowed(socket.user).then((allowed) => {
+			if (allowed) return;
+			socket.emit('session:revoked', { reason: 'revoked' });
+			socket.disconnect(true);
+		}).catch((error) => logger.error('Could not re-check a new connection', { error, socketId: socket.id }));
 
 		registerChatSocketHandlers({
 			io,
