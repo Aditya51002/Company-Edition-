@@ -86,7 +86,8 @@ export function parseEmployeeCsv(text) {
     if (!row.name || row.name.length > 100) row.errors.push('Name is required (max 100 characters)');
     if (!LOGIN_ID_PATTERN.test(row.loginId)) row.errors.push('Login ID must be 3-40 lowercase letters, numbers, dots, dashes or underscores');
     else if (seenLoginIds.has(row.loginId)) row.errors.push('Duplicate login ID in this file');
-    if (row.email && !EMAIL_PATTERN.test(row.email)) row.errors.push('Invalid email');
+    // Length first: the pattern is very slow on long input. The server enforces the same 254.
+    if (row.email && (row.email.length > 254 || !EMAIL_PATTERN.test(row.email))) row.errors.push('Invalid email');
     else if (row.email && seenEmails.has(row.email)) row.errors.push('Duplicate email in this file');
     if (!ORG_ROLES.includes(row.orgRole)) row.errors.push('orgRole must be employee, dept_manager, org_admin or org_owner');
     seenLoginIds.add(row.loginId);

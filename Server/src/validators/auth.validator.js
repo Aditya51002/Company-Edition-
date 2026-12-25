@@ -3,6 +3,7 @@ import { ValidationError } from '../utils/AppError.js';
 
 const LOGIN_ID_PATTERN = /^[a-z0-9._-]{3,40}$/;
 const EMAIL_PATTERN = /^\S+@\S+\.\S+$/;
+export const MAX_EMAIL_LENGTH = 254;
 const MIN_PASSWORD_LENGTH = 8;
 
 function requireString(value, message) {
@@ -32,9 +33,14 @@ export function validateLoginId(value) {
 	return loginId;
 }
 
+// The pattern is quadratic on long input, so the length check must come first.
+export function isValidEmail(value) {
+	return typeof value === 'string' && value.length <= MAX_EMAIL_LENGTH && EMAIL_PATTERN.test(value);
+}
+
 export function validateOptionalEmail(value) {
 	if (value === undefined || value === null || value === '') return undefined;
-	if (typeof value !== 'string' || !EMAIL_PATTERN.test(value.trim())) throw new ValidationError('A valid email address is required');
+	if (typeof value !== 'string' || !isValidEmail(value.trim())) throw new ValidationError('A valid email address is required');
 	return value.trim().toLowerCase();
 }
 

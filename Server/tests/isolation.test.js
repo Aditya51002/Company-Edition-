@@ -223,7 +223,7 @@ test('5. notifications of company B cannot be listed, read or deleted from A', a
 });
 
 test('6. identical AI configurations in two companies produce different PromptTemplates', async () => {
-	const aiConfiguration = { workspaceDomain: 'legal', persona: 'analyst', additionalInstructions: 'same everywhere' };
+	const aiConfiguration = { workspaceDomain: 'legal', persona: 'teacher', additionalInstructions: 'same everywhere' };
 	for (const company of [A, B]) {
 		const res = await request(app).post(`/api/v1/groups/${company.groupId}/ai/configure`).set(auth(company.ownerToken)).send({ aiConfiguration });
 		assert.equal(res.status, 200, JSON.stringify(res.body));

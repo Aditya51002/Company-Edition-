@@ -28,3 +28,10 @@ test('parseEmployeeCsv requires name and loginId columns', () => {
   assert.ok(parseEmployeeCsv('email\nx@y.z').error);
   assert.ok(parseEmployeeCsv('').error);
 });
+
+test('parseEmployeeCsv rejects an email over 254 characters without running the slow pattern', () => {
+  const started = performance.now();
+  const { rows } = parseEmployeeCsv(`name,loginId,email\nA,aaa,a@${'.'.repeat(30000)} x`);
+  assert.ok(rows[0].errors.includes('Invalid email'));
+  assert.ok(performance.now() - started < 100);
+});

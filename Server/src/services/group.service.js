@@ -8,7 +8,7 @@ import { GROUP_PERMISSIONS, hasOrgPermission } from '../constants/permissions.js
 import { GROUP_ROLES, isOrgAdmin, ORG_ROLES } from '../constants/roles.js';
 import { AuthorizationError, ConflictError, NotFoundError, ValidationError } from '../utils/AppError.js';
 import defaultLogger, { assertLogger } from '../utils/logger.js';
-import { validateGroupRole, validateNewGroup } from '../validators/group.validator.js';
+import { validateAiConfiguration, validateGroupRole, validateNewGroup } from '../validators/group.validator.js';
 import eventBus from './eventBus.service.js';
 import User from '../models/User.js';
 import { requireOrgGroup, requireOrgUser } from './orgScope.service.js';
@@ -95,6 +95,7 @@ export function createGroupService({ logger = defaultLogger } = {}) {
 			}
 		}
 
+		aiConfiguration = validateAiConfiguration(aiConfiguration ?? undefined);
 		let promptTemplateId = null;
 		if (aiConfiguration) {
 			try {
@@ -142,6 +143,7 @@ export function createGroupService({ logger = defaultLogger } = {}) {
 
 	async function configureAI({ orgId, groupId, actorId, aiConfiguration }) {
 		await requirePermission(orgId, groupId, actorId, 'MANAGE_GROUP');
+		aiConfiguration = validateAiConfiguration(aiConfiguration);
 		const template = await workspacePromptService.getOrCreateWorkspacePrompt(orgId, aiConfiguration, logger);
 		const group = await Group.findOneAndUpdate(
 			{ _id: groupId, orgId },
