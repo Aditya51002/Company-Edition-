@@ -3,16 +3,22 @@ import { isCapabilityEnabledInConfig } from './workspacePolicyEngine.service.js'
 const PROHIBITED_CODE_PATTERNS = [
 	/```[\s\S]*?```/m, // Fenced code blocks
 	/\bimport\s+[\w{}*,\s]+\s+from\s+['"][^'"]+['"]/i, // ES imports (import React from 'react')
-	/\bimport\s+[\w.*]+;/i, // Java/Python imports
-	/\bpublic\s+(class|interface|enum|static)\s+\w+/i, // Java/C# class definition
+	/^[ \t]*import\s+[\w.*]+;[ \t]*\r?$/m, // Java imports, on their own line
+	/\bpublic\s+(?:static\s+|final\s+)*(?:class|interface|enum|void)\s+\w+[^.\n]*[{(]/, // Java/C# declaration
 	/\bdef\s+\w+\s*\([^)]*\)\s*:/i, // Python function definition
 	/\bfunction\s+\w+\s*\([^)]*\)\s*\{/i, // JS function definition
 	/\bconst\s+\w+\s*=\s*\([^)]*\)\s*=>/i, // JS arrow function
-	/\bSELECT\s+[\s\S]+?\s+FROM\s+[\w.]+/i, // SQL SELECT query
-	/\b(INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM)\b/i, // SQL mutation queries
+	// SQL: capitals as written in code, or a lower-case statement with the shape of a query. Plain sentences pass.
+	/\bSELECT\s+[\s\S]{1,200}?\s+FROM\s+[\w.]+/,
+	/\bselect\s+(?:\*|[\w.]+(?:\s*,\s*[\w.]+)+)\s+from\s+[\w.]+/i,
+	/\bselect\s+[\w.]+\s+from\s+[\w.]+\s+where\s+[\w.]+\s*(?:=|<|>|\bin\b|\blike\b)/i,
+	/\b(?:INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM)\b/,
+	/\binsert\s+into\s+[\w.]+\s*(?:\(|values\b)/i,
+	/\bupdate\s+[\w.]+\s+set\s+[\w.]+\s*=/i,
+	/\bdelete\s+from\s+[\w.]+\s+where\s+[\w.]+\s*(?:=|<|>|\bin\b|\blike\b)/i,
 	/\bnpm\s+(install|i|run|build)\b/i, // npm command
 	/\bdocker\s+(compose|run|build|exec)\b/i, // Docker command
-	/\bdockerfile\b/i, // Dockerfile
+	/^[ \t]*FROM[ \t]+[\w./-]+(?::[\w.-]+)?[ \t]*\r?\n[ \t]*(?:RUN|COPY|WORKDIR|ENV|CMD)\s/m, // Dockerfile content
 	/\bkubectl\s+(apply|get|delete|exec|logs)\b/i, // kubectl command
 	/^\s*<!DOCTYPE\s+html>/i, // HTML document
 	/^\s*<\?xml\s+/i, // XML header

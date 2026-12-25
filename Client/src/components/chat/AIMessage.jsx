@@ -3,6 +3,15 @@ import { useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import Modal from '../shared/Modal.jsx';
 import SourceDrawer from '../ai/SourceDrawer.jsx';
+import { isSafeLink } from '../../utils/safeLink.js';
+
+// An outside image would be fetched as soon as the answer is shown, and its address could carry chat text.
+const markdownComponents = {
+  img: ({ alt }) => (alt ? <span>[image: {alt}]</span> : null),
+  a: ({ href, children }) => (isSafeLink(href)
+    ? <a href={href} target="_blank" rel="noopener noreferrer" className="underline text-groupBlue">{children}</a>
+    : <span>{children}</span>),
+};
 
 const confidenceBadgeClasses = {
   HIGH: 'border-presenceGreen text-presenceGreen bg-presenceGreen/10',
@@ -91,7 +100,7 @@ function AIMessage({ messageItem, documents = [] }) {
 
       {/* Render Markdown Content */}
       <div className="prose prose-invert max-w-full mt-3 text-sm leading-6 text-primaryText font-sans space-y-2 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5 [&_h1]:text-base [&_h1]:font-black [&_h2]:text-sm [&_h2]:font-bold [&_code]:bg-background [&_code]:px-1.5 [&_code]:py-0.5 [&_code]:rounded [&_pre]:bg-background [&_pre]:p-3 [&_pre]:rounded [&_pre]:border [&_pre]:border-border [&_table]:w-full [&_table]:border-collapse [&_th]:border [&_th]:border-border [&_th]:p-2 [&_td]:border [&_td]:border-border [&_td]:p-2">
-        <ReactMarkdown>{textContent}</ReactMarkdown>
+        <ReactMarkdown components={markdownComponents}>{textContent}</ReactMarkdown>
       </div>
 
       {/* Sources Collapsible Accordion */}

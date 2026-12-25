@@ -8,6 +8,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, field_validator
 
 from app.config import settings
+from app.errors import public_message, redact
 from app.graph import compute_confidence, rag_graph, stream_rag_ask
 from app.rag_store import get_embeddings, ingest_document
 from app.qdrant_store import (
@@ -123,13 +124,13 @@ async def ingest(req: IngestRequest, _auth: None = Depends(require_backend_token
             content_base64=req.contentBase64,
         )
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        raise HTTPException(status_code=400, detail=redact(str(exc))) from exc
     except QdrantConfigurationError as exc:
-        raise HTTPException(status_code=500, detail=str(exc)) from exc
+        raise HTTPException(status_code=500, detail=public_message()) from exc
     except QdrantUnavailableError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
+        raise HTTPException(status_code=503, detail=public_message()) from exc
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Ingestion failed: {exc}") from exc
+        raise HTTPException(status_code=500, detail=public_message()) from exc
 
 
 @app.post("/ask")
@@ -158,19 +159,21 @@ async def ask(req: AskRequest, _auth: None = Depends(require_backend_token)):
             try:
                 async for item in stream_rag_ask(initial_state):
                     yield f"event: {item['event']}\ndata: {json.dumps(item['data'])}\n\n"
-            except Exception as exc:
-                yield f"event: error\ndata: {json.dumps({'message': str(exc)})}\n\n"
+            except Exception:
+                yield f"event: error\ndata: {json.dumps({'message': public_message()})}\n\n"
 
         return StreamingResponse(event_stream(), media_type="text/event-stream")
 
     try:
         result = await rag_graph.ainvoke(initial_state)
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        raise HTTPException(status_code=400, detail=redact(str(exc))) from exc
     except QdrantConfigurationError as exc:
-        raise HTTPException(status_code=500, detail=str(exc)) from exc
+        raise HTTPException(status_code=500, detail=public_message()) from exc
     except QdrantUnavailableError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
+        raise HTTPException(status_code=503, detail=public_message()) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=public_message()) from exc
     citations = result.get("citations", [])
     confidence = compute_confidence(citations, result.get("passing_count", 0))
     return {
@@ -201,8 +204,8 @@ async def delete_document(req: DeleteDocumentRequest, _auth: None = Depends(requ
         )
         return {"documentId": req.documentId, "deletedCount": deleted_count}
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        raise HTTPException(status_code=400, detail=redact(str(exc))) from exc
     except QdrantConfigurationError as exc:
-        raise HTTPException(status_code=500, detail=str(exc)) from exc
+        raise HTTPException(status_code=500, detail=public_message()) from exc
     except QdrantUnavailableError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
+        raise HTTPException(status_code=503, detail=public_message()) from exc

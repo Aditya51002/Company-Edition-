@@ -3,7 +3,6 @@ import { toRealtimeUserDto } from '../mappers/user.mapper.js';
 import defaultLogger, { assertLogger } from '../utils/logger.js';
 import { registerSocketHandler, SOCKET_EVENTS } from '../utils/socket.utils.js';
 import { validateAiClientOptions, validateAiQuestion } from '../validators/ai.validator.js';
-import { RateLimitError } from '../utils/AppError.js';
 import { assertAccountActive } from '../services/accountStatus.service.js';
 import { validateSocketObjectId } from '../validators/socket.validator.js';
 import aiOrchestrator from '../services/rag/aiOrchestrator.service.js';
@@ -87,17 +86,13 @@ export function registerChatSocketHandlers({
 					} else if (event === SOCKET_EVENTS.AI_COMPLETE || event === 'ai:complete') {
 						io.to(room).emit(SOCKET_EVENTS.AI_COMPLETE, data);
 					} else if (event === SOCKET_EVENTS.AI_ERROR || event === 'ai:error') {
-						io.to(room).emit(SOCKET_EVENTS.AI_ERROR, data);
+						// Errors and refusals are for the person who asked, not the group.
+						socket.emit(SOCKET_EVENTS.AI_ERROR, { ...data, requestId });
 					}
 				},
 			})
 		).catch((error) => {
 			logger.error('Async AI ask failed in socket handler', { error, groupId: roomId, userId });
-			// Refused before the orchestrator emits anything; only the person asking is told.
-			if (error instanceof RateLimitError) {
-				const { code, message } = error;
-				socket.emit(SOCKET_EVENTS.AI_ERROR, { groupId: roomId, requestId, message, error: { code, message } });
-			}
 		});
 
 		return { status: 'accepted', groupId: roomId };
