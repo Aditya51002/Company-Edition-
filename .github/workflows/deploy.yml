@@ -14,85 +14,100 @@ jobs:
     name: Deploy to AWS EC2
     if: >
       github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
       github.event.workflow_run.head_branch == 'main'
     runs-on: ubuntu-latest
+    env:
+      EC2_HOST: ${{ secrets.EC2_HOST }}
+      EC2_USERNAME: ${{ secrets.EC2_USERNAME }}
 
     steps:
       - name: Checkout Tested Commit
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ github.event.workflow_run.head_sha }}
 
       - name: Generate .env.server
+        env:
+          MONGODB_URI: ${{ secrets.MONGODB_URI }}
+          JWT_SECRET: ${{ secrets.JWT_SECRET }}
+          IMAGEKIT_PUBLIC_KEY: ${{ secrets.IMAGEKIT_PUBLIC_KEY }}
+          IMAGEKIT_PRIVATE_KEY: ${{ secrets.IMAGEKIT_PRIVATE_KEY }}
+          IMAGEKIT_URL_ENDPOINT: ${{ secrets.IMAGEKIT_URL_ENDPOINT }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          GROQ_MODEL: ${{ secrets.GROQ_MODEL }}
+          CLIENT_URL: ${{ secrets.CLIENT_URL }}
+          AI_SERVICE_URL: ${{ secrets.AI_SERVICE_URL }}
+          AI_SERVICE_TOKEN: ${{ secrets.AI_SERVICE_TOKEN }}
+          DOCKER_USERNAME: ${{ secrets.DOCKER_USERNAME }}
+          IMAGE_TAG: ${{ github.event.workflow_run.head_sha }}
         run: |
+          umask 077
           cat > .env.server <<EOF
           NODE_ENV=production
           PORT=5000
-          MONGODB_URI=${{ secrets.MONGODB_URI }}
-          JWT_SECRET=${{ secrets.JWT_SECRET }}
-          IMAGEKIT_PUBLIC_KEY=${{ secrets.IMAGEKIT_PUBLIC_KEY }}
-          IMAGEKIT_PRIVATE_KEY=${{ secrets.IMAGEKIT_PRIVATE_KEY }}
-          IMAGEKIT_URL_ENDPOINT=${{ secrets.IMAGEKIT_URL_ENDPOINT }}
-          GROQ_API_KEY=${{ secrets.GROQ_API_KEY }}
-          GROQ_MODEL=${{ secrets.GROQ_MODEL }}
-          CLIENT_URL=${{ secrets.CLIENT_URL }}
-          DOCKER_USERNAME=${{ secrets.DOCKER_USERNAME }}
-          IMAGE_TAG=${{ github.event.workflow_run.head_sha }}
+          MONGODB_URI=${MONGODB_URI}
+          JWT_SECRET=${JWT_SECRET}
+          IMAGEKIT_PUBLIC_KEY=${IMAGEKIT_PUBLIC_KEY}
+          IMAGEKIT_PRIVATE_KEY=${IMAGEKIT_PRIVATE_KEY}
+          IMAGEKIT_URL_ENDPOINT=${IMAGEKIT_URL_ENDPOINT}
+          GROQ_API_KEY=${GROQ_API_KEY}
+          GROQ_MODEL=${GROQ_MODEL}
+          CLIENT_URL=${CLIENT_URL}
+          AI_SERVICE_URL=${AI_SERVICE_URL}
+          AI_SERVICE_TOKEN=${AI_SERVICE_TOKEN}
+          DOCKER_USERNAME=${DOCKER_USERNAME}
+          IMAGE_TAG=${IMAGE_TAG}
           EOF
+          chmod 600 .env.server
 
       - name: Setup SSH
+        env:
+          EC2_SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
+          EC2_KNOWN_HOSTS: ${{ secrets.EC2_KNOWN_HOSTS }}
         run: |
+          umask 077
           mkdir -p ~/.ssh
-          echo "${{ secrets.EC2_SSH_KEY }}" > ~/.ssh/collix.pem
-          chmod 600 ~/.ssh/collix.pem
-
-          ssh-keyscan -H ${{ secrets.EC2_HOST }} >> ~/.ssh/known_hosts
+          printf '%s\n' "$EC2_SSH_KEY" > ~/.ssh/collix.pem
+          printf '%s\n' "$EC2_KNOWN_HOSTS" > ~/.ssh/known_hosts
 
       - name: Create Deployment Directory
-        env:
-          EC2_USER: ${{ secrets.EC2_USERNAME }}
         run: |
-          ssh -i ~/.ssh/collix.pem \
-            ${EC2_USER}@${{ secrets.EC2_HOST }} \
+          ssh -i ~/.ssh/collix.pem "$EC2_USERNAME@$EC2_HOST" \
             "
             sudo mkdir -p /opt/collix
-            sudo chown -R ${EC2_USER}:${EC2_USER} /opt/collix
+            sudo chown -R $EC2_USERNAME:$EC2_USERNAME /opt/collix
             "
 
       - name: Copy docker-compose
         run: |
-          scp -i ~/.ssh/collix.pem \
-            docker-compose.prod.yml \
-            ${{ secrets.EC2_USERNAME }}@${{ secrets.EC2_HOST }}:/opt/collix/
+          scp -i ~/.ssh/collix.pem docker-compose.prod.yml "$EC2_USERNAME@$EC2_HOST:/opt/collix/"
 
       - name: Copy nginx configs
         run: |
-          scp -i ~/.ssh/collix.pem -r \
-            docker \
-            ${{ secrets.EC2_USERNAME }}@${{ secrets.EC2_HOST }}:/opt/collix/
+          scp -i ~/.ssh/collix.pem -r docker "$EC2_USERNAME@$EC2_HOST:/opt/collix/"
 
       - name: Copy scripts
         run: |
-          scp -i ~/.ssh/collix.pem -r \
-            scripts \
-            ${{ secrets.EC2_USERNAME }}@${{ secrets.EC2_HOST }}:/opt/collix/
+          scp -i ~/.ssh/collix.pem -r scripts "$EC2_USERNAME@$EC2_HOST:/opt/collix/"
 
       - name: Copy environment
         run: |
-          scp -i ~/.ssh/collix.pem \
-            .env.server \
-            ${{ secrets.EC2_USERNAME }}@${{ secrets.EC2_HOST }}:/opt/collix/
+          scp -i ~/.ssh/collix.pem .env.server "$EC2_USERNAME@$EC2_HOST:/opt/collix/"
 
       - name: Deploy
+        env:
+          DOCKER_USERNAME: ${{ secrets.DOCKER_USERNAME }}
+          IMAGE_TAG: ${{ github.event.workflow_run.head_sha }}
         run: |
-          ssh -i ~/.ssh/collix.pem \
-            ${{ secrets.EC2_USERNAME }}@${{ secrets.EC2_HOST }} <<EOF
+          ssh -i ~/.ssh/collix.pem "$EC2_USERNAME@$EC2_HOST" <<EOF
 
-          export DOCKER_USERNAME=${{ secrets.DOCKER_USERNAME }}
-          export IMAGE_TAG=${{ github.event.workflow_run.head_sha }}
+          export DOCKER_USERNAME=$DOCKER_USERNAME
+          export IMAGE_TAG=$IMAGE_TAG
 
           cd /opt/collix
 
+          chmod 600 .env.server
           chmod +x scripts/*.sh
 
           ./scripts/deploy.sh
