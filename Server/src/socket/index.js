@@ -41,6 +41,26 @@ async function limitSocketEvents({ event, socket }) {
 	if (event === SOCKET_EVENTS.MESSAGE_SEND) await limitMessages(socket.user._id);
 }
 
+// The longest delay a timer can hold (about 24.8 days); a longer one would fire at once.
+const MAX_TIMER_MS = 2 ** 31 - 1;
+
+function disconnectAtTokenExpiry(socket) {
+	const expiresAt = socket.auth?.expiresAt;
+	if (!expiresAt) return;
+	let timer;
+	const check = () => {
+		const left = expiresAt - Date.now();
+		if (left > 0) {
+			timer = setTimeout(check, Math.min(left, MAX_TIMER_MS));
+			return;
+		}
+		socket.emit('session:revoked', { reason: 'expired' });
+		socket.disconnect(true);
+	};
+	socket.on('disconnect', () => clearTimeout(timer));
+	check();
+}
+
 export function registerConnectionHandlers(io, { groups, messages, presence, ai, rateLimitGuard = limitSocketEvents, logger }) {
 	// Presence only ever reaches the user's own company room.
 	function broadcastPresence(user, status) {
@@ -49,6 +69,7 @@ export function registerConnectionHandlers(io, { groups, messages, presence, ai,
 
 	io.on('connection', (socket) => {
 		const orgId = socket.user.orgId.toString();
+		disconnectAtTokenExpiry(socket);
 		socket.join([`org:${orgId}`, `user:${socket.user._id.toString()}`]);
 		const presenceState = presence.markConnected({ orgId, userId: socket.user._id, socketId: socket.id });
 		if (presenceState.becameOnline) broadcastPresence(socket.user, presenceState.status);

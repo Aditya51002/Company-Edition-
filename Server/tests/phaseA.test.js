@@ -4,6 +4,8 @@ import mongoose from 'mongoose';
 import request from 'supertest';
 import { startTestEnv, stopTestEnv } from './helpers/testEnv.js';
 import Group from '../src/models/Group.js';
+import Organization from '../src/models/Organization.js';
+import User from '../src/models/User.js';
 import { createAiOrchestrator } from '../src/services/rag/aiOrchestrator.service.js';
 import { initializeSocketServer } from '../src/socket/index.js';
 import { registerChatSocketHandlers } from '../src/socket/chat.socket.js';
@@ -33,6 +35,11 @@ describe('socket ai:ask', () => {
 		const originalFindOne = Group.findOne;
 		Group.findOne = () => ({ select: () => ({ populate: () => ({ lean: async () => ({ orgId, name: 'G', aiConfiguration: { capabilities: {} } }) }) }) });
 		t.after(() => { Group.findOne = originalFindOne; });
+		// The account and company checks on the socket event; nobody in this test is stored.
+		const [originalUser, originalOrg] = [User.findOne, Organization.findById];
+		User.findOne = () => ({ select: () => ({ lean: async () => ({ accountStatus: 'active' }) }) });
+		Organization.findById = () => ({ select: () => ({ lean: async () => ({ status: 'active' }) }) });
+		t.after(() => { User.findOne = originalUser; Organization.findById = originalOrg; });
 
 		let sentBody;
 		const originalFetch = globalThis.fetch;

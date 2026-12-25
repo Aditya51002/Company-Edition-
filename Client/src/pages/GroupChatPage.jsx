@@ -128,7 +128,8 @@ function GroupChatPage() {
     if (!socket) return undefined;
     const handleRemoved = (payload) => {
       if (payload?.groupId !== groupId) return;
-      toast.error('You no longer have access to this group');
+      // Leaving is the person's own action, so only the page changes.
+      if (payload.reason !== 'left') toast.error('You no longer have access to this group');
       navigate('/groups', { replace: true });
     };
     socket.on('group:removed', handleRemoved);

@@ -56,6 +56,7 @@ export function registerChatSocketHandlers({
 	register(SOCKET_EVENTS.MESSAGE_READ, async ({ groupId, messageId }) => {
 		const roomId = validateSocketObjectId(groupId, 'Group ID');
 		const normalizedMessageId = validateSocketObjectId(messageId, 'Message ID');
+		await assertAccountActive(orgId, userId);
 		const message = await messageService.markMessageRead({ orgId, groupId: roomId, messageId: normalizedMessageId, userId });
 		const payload = { messageId: message._id.toString(), readBy: [toRealtimeUserDto(socket.user)] };
 		io.to(groupRoom(roomId)).emit(SOCKET_EVENTS.MESSAGE_READ, payload);
@@ -66,6 +67,7 @@ export function registerChatSocketHandlers({
 		const roomId = validateSocketObjectId(groupId, 'Group ID');
 		validateAiQuestion(question);
 		validateAiClientOptions({ stream, requestId });
+		await assertAccountActive(orgId, userId);
 		await groupService.verifyMemberAccess({ orgId, groupId: roomId, userId });
 		const room = groupRoom(roomId);
 

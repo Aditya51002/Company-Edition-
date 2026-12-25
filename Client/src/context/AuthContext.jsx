@@ -2,6 +2,8 @@ import { createContext, useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom';
 import authApi from '../api/auth.api.js';
 import { PASSWORD_CHANGE_EVENT, UNAUTHORIZED_EVENT } from '../api/axiosClient.js';
+import { session } from '../utils/session.js';
+import { disconnectSocket } from '../socket/socketClient.js';
 
 export const AuthContext = createContext(null);
 const TOKEN_KEY = 'collix_token';
@@ -83,11 +85,19 @@ export function AuthProvider({ children }) {
   }, [applySession]);
 
   const changePassword = useCallback(async ({ currentPassword, newPassword }) => {
-    const data = await authApi.changePassword({ currentPassword, newPassword });
-    return applySession(data.token);
+    session.changingPassword = true;
+    try {
+      const data = await authApi.changePassword({ currentPassword, newPassword });
+      // Saves the new token first; the changed token then makes SocketProvider reconnect.
+      return await applySession(data.token);
+    } finally {
+      session.changingPassword = false;
+    }
   }, [applySession]);
 
   const logout = useCallback(async () => {
+    // This tab is leaving anyway; it does not need to hear that its own session ended.
+    disconnectSocket();
     try {
       await authApi.logout();
     } catch {
@@ -108,9 +118,11 @@ export function AuthProvider({ children }) {
       signupCompany,
       changePassword,
       logout,
+      adoptSession: applySession,
+      endSession: clearSession,
       isAuthenticated: Boolean(user && token),
     }),
-    [user, organization, token, loading, login, signupCompany, changePassword, logout],
+    [user, organization, token, loading, login, signupCompany, changePassword, logout, applySession, clearSession],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

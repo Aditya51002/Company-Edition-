@@ -4,6 +4,7 @@ import mongoose from 'mongoose';
 import Group from '../src/models/Group.js';
 import GroupMember from '../src/models/GroupMember.js';
 import Message from '../src/models/Message.js';
+import Organization from '../src/models/Organization.js';
 import User from '../src/models/User.js';
 import { AI_CONFIG } from '../src/config/ai.config.js';
 import { createMessageService } from '../src/services/message.services.js';
@@ -72,6 +73,7 @@ test('socket MESSAGE_SEND never forwards aiMetadata', async (t) => {
 	let received;
 	const restoreUser = stub(User, 'findOne', () => ({ select: () => ({ lean: async () => ({ accountStatus: 'active' }) }) }));
 	t.after(restoreUser);
+	t.after(stub(Organization, 'findById', () => ({ select: () => ({ lean: async () => ({ status: 'active' }) }) })));
 	registerChatSocketHandlers({
 		io: { to: () => ({ emit() {} }) },
 		socket: { id: 's', user: { _id: userId, orgId }, on: (event, fn) => { handlers[event] = fn; }, emit() {} },
@@ -116,7 +118,9 @@ test('REST ask body keeps only groupId, question, stream, requestId', () => {
 	assert.throws(() => validateAiAskBody({ groupId, question: 'q', stream: 'yes' }), (error) => error.statusCode === 400);
 });
 
-test('socket AI_ASK forwards no client options to the orchestrator', async () => {
+test('socket AI_ASK forwards no client options to the orchestrator', async (t) => {
+	t.after(stub(User, 'findOne', () => ({ select: () => ({ lean: async () => ({ accountStatus: 'active' }) }) })));
+	t.after(stub(Organization, 'findById', () => ({ select: () => ({ lean: async () => ({ status: 'active' }) }) })));
 	const handlers = {};
 	let askArgs;
 	registerChatSocketHandlers({

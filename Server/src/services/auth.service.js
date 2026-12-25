@@ -12,6 +12,7 @@ import defaultLogger, { assertLogger } from '../utils/logger.js';
 import audit from './audit.service.js';
 import { requireOrgGroup } from './orgScope.service.js';
 import { buildDepartmentDocs, GENERAL_DEPARTMENT_NAME } from './department.service.js';
+import { revokeUserSessions } from '../socket/realtime.js';
 
 const SALT_ROUNDS = 10;
 const ORG_CACHE_TTL_MS = 60_000;
@@ -94,7 +95,7 @@ async function loadAuthContext(token) {
 	} catch {
 		throw new AuthenticationError();
 	}
-	const { sub, orgId, tv } = decoded || {};
+	const { sub, orgId, tv, exp } = decoded || {};
 	if (!mongoose.isValidObjectId(sub) || !mongoose.isValidObjectId(orgId)) throw new AuthenticationError();
 
 	const user = await User.findOne({ _id: sub, orgId });
@@ -104,7 +105,7 @@ async function loadAuthContext(token) {
 	const organization = await getOrganization(orgId);
 	if (!organization || organization.status !== 'active') throw new AuthenticationError();
 
-	return { user, organization, auth: { userId: user._id.toString(), orgId, orgRole: user.orgRole } };
+	return { user, organization, auth: { userId: user._id.toString(), orgId, orgRole: user.orgRole, expiresAt: exp ? exp * 1000 : null } };
 }
 
 function isTransactionUnsupported(error) {
@@ -219,12 +220,14 @@ export function createAuthService({ logger = defaultLogger } = {}) {
 		account.passwordChangedAt = new Date();
 		account.tokenVersion += 1;
 		await account.save();
+		revokeUserSessions(account._id, 'password_changed');
 		return { token: generateToken(account), user: sanitizeUser(account) };
 	}
 
 	// shortcut: bumping tokenVersion ends every session of this user, not just this one; add per-session ids if needed
 	async function logoutUser({ user }) {
 		await User.updateOne({ _id: user._id, orgId: user.orgId }, { $inc: { tokenVersion: 1 } });
+		revokeUserSessions(user._id, 'logged_out');
 	}
 
 	async function searchUsers({ orgId, query, currentUserId, groupId, limit = 10 }) {

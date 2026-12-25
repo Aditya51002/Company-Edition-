@@ -7,6 +7,7 @@ import { GROUP_ROLES, isOrgAdmin, ORG_ROLES } from '../constants/roles.js';
 import { AuthorizationError, ConflictError, NotFoundError, ValidationError } from '../utils/AppError.js';
 import defaultLogger, { assertLogger } from '../utils/logger.js';
 import audit from './audit.service.js';
+import { closeGroupRoom, removeUserFromGroupRoom } from '../socket/realtime.js';
 
 export const GENERAL_DEPARTMENT_NAME = 'General';
 
@@ -94,7 +95,9 @@ export function createDepartmentService({ logger = defaultLogger } = {}) {
 		const groupIds = departments.map((d) => d.defaultGroupId).filter(Boolean);
 		if (!groupIds.length || !userIds.length) return;
 		// The default group's owner stays; ownership must be transferred first.
-		await GroupMember.deleteMany({ orgId, group: { $in: groupIds }, user: { $in: userIds }, role: { $ne: GROUP_ROLES.OWNER } });
+		const leaving = await GroupMember.find({ orgId, group: { $in: groupIds }, user: { $in: userIds }, role: { $ne: GROUP_ROLES.OWNER } }).select('user group').lean();
+		await GroupMember.deleteMany({ orgId, _id: { $in: leaving.map((membership) => membership._id) } });
+		for (const membership of leaving) removeUserFromGroupRoom(membership.user, membership.group);
 	}
 
 	async function listDepartments({ orgId }) {
@@ -149,6 +152,7 @@ export function createDepartmentService({ logger = defaultLogger } = {}) {
 		department.archived = true;
 		await department.save();
 		await Group.updateOne({ _id: department.defaultGroupId, orgId }, { $set: { archived: true } });
+		closeGroupRoom(department.defaultGroupId);
 		await syncManagerRoles(orgId, department.managerIds);
 		audit.record({ orgId, actorId: actor._id, action: 'department.archived', targetType: 'department', targetId: department._id, ip });
 		return department;

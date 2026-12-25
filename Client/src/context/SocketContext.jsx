@@ -2,11 +2,15 @@ import { createContext, useEffect, useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
 import useAuth from '../hooks/useAuth.jsx';
 import { connectSocket, disconnectSocket } from '../socket/socketClient.js';
+import { revocationAction, revocationMessage } from '../utils/session.js';
+
+// How long another tab gets to save the new token after a password change.
+const NEW_TOKEN_WAIT_MS = 5000;
 
 export const SocketContext = createContext(null);
 
 export function SocketProvider({ children }) {
-  const { token, isAuthenticated, logout } = useAuth();
+  const { token, isAuthenticated, adoptSession, endSession } = useAuth();
   const [socket, setSocket] = useState(null);
   const [isConnected, setIsConnected] = useState(false);
   const [connectionError, setConnectionError] = useState(null);
@@ -43,10 +47,21 @@ export function SocketProvider({ children }) {
         setConnectionError(error?.message || 'Failed to authenticate socket connection');
       };
 
-      // An admin reset, deactivated or changed this account: its tokens are already invalid.
-      const onSessionRevoked = () => {
-        toast.error('Your session was ended by an administrator');
-        logout();
+      // The server has already refused this token. Signing out is local only: calling the
+      // logout route here would end the new session made by another tab.
+      let waitTimer;
+      const onSessionRevoked = ({ reason } = {}, waited = false) => {
+        const storedToken = localStorage.getItem('collix_token');
+        const action = revocationAction({ reason, socketToken: token, storedToken });
+        if (action === 'adopt') {
+          // A refused token is handled by the request interceptor; a network failure must not sign out every tab.
+          adoptSession(storedToken).catch((error) => console.error('Could not resume the session:', error.message));
+        } else if (action === 'wait' && !waited) {
+          waitTimer = setTimeout(() => onSessionRevoked({ reason }, true), NEW_TOKEN_WAIT_MS);
+        } else if (action !== 'ignore') {
+          toast.error(revocationMessage(reason));
+          endSession();
+        }
       };
 
       // Off before on to guarantee no duplicate listeners
@@ -65,9 +80,10 @@ export function SocketProvider({ children }) {
         socketInstance.off('disconnect', onDisconnect);
         socketInstance.off('connect_error', onConnectError);
         socketInstance.off('session:revoked', onSessionRevoked);
+        clearTimeout(waitTimer);
       };
     }
-  }, [token, isAuthenticated, logout]);
+  }, [token, isAuthenticated, adoptSession, endSession]);
 
   const value = useMemo(
     () => ({
