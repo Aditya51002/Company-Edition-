@@ -46,7 +46,7 @@ function GroupChatPage() {
   } = useDocuments(groupId);
 
   const handleAskAi = async (questionText) => {
-    if (!groupId || !questionText) return;
+    if (!groupId || !questionText) return false;
     setAiLoading(true);
 
     try {
@@ -54,6 +54,7 @@ function GroupChatPage() {
       if (data?.message) {
         appendMessage(data.message);
       }
+      return true;
     } catch (err) {
       console.error('AI Q&A Error:', err);
       const code = err.response?.data?.error?.code || err.code;
@@ -76,6 +77,7 @@ function GroupChatPage() {
         const message = err.response?.data?.message || err.message || 'Failed to process AI question';
         toast.error(message);
       }
+      return false;
     } finally {
       setAiLoading(false);
     }

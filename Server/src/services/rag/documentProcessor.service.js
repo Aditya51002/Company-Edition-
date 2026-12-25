@@ -5,6 +5,7 @@ import storageProvider, { signedUrlFor } from '../../providers/storage/storage.p
 const INGEST_URL_TTL_SECONDS = 600;
 import { DOCUMENT_PROCESSING_STATUS } from '../../constants/documentStatus.js';
 import defaultLogger, { assertLogger } from '../../utils/logger.js';
+import { toPublicError } from '../../utils/publicError.js';
 import eventBus from '../eventBus.service.js';
 import { getIO } from '../../socket/index.js';
 import { SOCKET_EVENTS } from '../../utils/socket.utils.js';
@@ -109,12 +110,13 @@ export function createDocumentProcessor({ queue = queueProvider, provider = stor
 
 			return document;
 		} catch (error) {
-			logger.error('Document processing failed', { documentId: document._id.toString(), error: error.message });
+			// The raw error can hold signed file links: it is logged without them and never shown.
+			const { message } = toPublicError(error, { what: 'This file could not be processed', context: { documentId: document._id.toString() }, log: logger });
 
 			document.processingStatus = DOCUMENT_PROCESSING_STATUS.FAILED;
 			document.metadata = {
 				...(document.metadata || {}),
-				processingError: error.message || 'Knowledge processing failed',
+				processingError: message,
 			};
 			await document.save();
 
@@ -123,7 +125,7 @@ export function createDocumentProcessor({ queue = queueProvider, provider = stor
 				groupId: document.group,
 				status: DOCUMENT_PROCESSING_STATUS.FAILED,
 				metadata: document.metadata,
-				error: error.message,
+				error: message,
 			});
 
 			eventBus.publish('DOCUMENT_FAILED', {
@@ -132,7 +134,7 @@ export function createDocumentProcessor({ queue = queueProvider, provider = stor
 				groupId: document.group?.toString(),
 				uploadedBy: document.uploadedBy?.toString(),
 				filename: document.originalName || document.name,
-				error: error.message,
+				error: message,
 			});
 
 			throw error;

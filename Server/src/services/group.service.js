@@ -144,6 +144,10 @@ export function createGroupService({ logger = defaultLogger } = {}) {
 	async function configureAI({ orgId, groupId, actorId, aiConfiguration }) {
 		await requirePermission(orgId, groupId, actorId, 'MANAGE_GROUP');
 		aiConfiguration = validateAiConfiguration(aiConfiguration);
+		// The prompt is built from these two; without them the database would refuse the save.
+		if (!aiConfiguration?.workspaceDomain || !aiConfiguration?.persona) {
+			throw new ValidationError('Choose a domain and a persona before saving the AI settings');
+		}
 		const template = await workspacePromptService.getOrCreateWorkspacePrompt(orgId, aiConfiguration, logger);
 		const group = await Group.findOneAndUpdate(
 			{ _id: groupId, orgId },

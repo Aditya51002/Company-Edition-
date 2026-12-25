@@ -1,3 +1,5 @@
+import { redact } from './redact.js';
+
 function normalizeContext(context = {}) {
 	return Object.fromEntries(
 		Object.entries(context).map(([key, value]) => [
@@ -11,7 +13,7 @@ function normalizeContext(context = {}) {
 
 function write(level, message, context) {
 	const entry = { timestamp: new Date().toISOString(), level, message, ...normalizeContext(context) };
-	console[level === 'error' ? 'error' : level === 'warn' ? 'warn' : 'info'](JSON.stringify(entry));
+	console[level === 'error' ? 'error' : level === 'warn' ? 'warn' : 'info'](redact(JSON.stringify(entry)));
 }
 
 const logger = {

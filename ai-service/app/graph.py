@@ -1,3 +1,4 @@
+import re
 from functools import lru_cache
 from typing import Any, TypedDict
 
@@ -55,13 +56,21 @@ class RagState(TypedDict, total=False):
     error: str | None
 
 
+# Chat and document text is written by people. It must not be able to close its marker and pose as instructions.
+_DATA_MARKER = re.compile(r"<(?=\s*(?:/\s*)?(?:chat_history|documents)\b)", re.IGNORECASE)
+
+
+def _as_data(text: Any) -> str:
+    return _DATA_MARKER.sub("&lt;", str(text))
+
+
 def _format_history(messages: list[dict[str, Any]], was_summarized: bool) -> str:
     if not messages:
         return "No recent conversation history available."
     lines = ["[Earlier conversation context was summarized for context budget management]"] if was_summarized else []
     for msg in messages:
         sender = msg.get("senderName") or ("Collix AI" if msg.get("type") == "ai" else "User")
-        lines.append(f"{sender}: {msg.get('message', '')}")
+        lines.append(_as_data(f"{sender}: {msg.get('message', '')}"))
     return "\n".join(lines)
 
 
@@ -76,7 +85,7 @@ def _format_context(chunks: list[dict[str, Any]]) -> str:
             label = f"Document: {meta['filename']}{page}"
         else:
             label = f"Message ID: {meta.get('sourceId', 'chat')}"
-        parts.append(f"[Source {idx} | {label}]\n{c['text']}")
+        parts.append(_as_data(f"[Source {idx} | {label}]\n{c['text']}"))
     return "\n\n".join(parts)
 
 
@@ -125,7 +134,7 @@ def retrieve_node(state: RagState) -> RagState:
 def _assemble_prompts(state: RagState, chunks: list[dict[str, Any]], messages: list[dict[str, Any]], was_trimmed: bool):
     sys_parts = [GLOBAL_SYSTEM_PROMPT]
     if state.get("group_name"):
-        sys_parts.append(f'Active Group Workspace: "{state["group_name"]}"')
+        sys_parts.append(f'Active Group Workspace: "{" ".join(str(state["group_name"]).split())}"')
     if state.get("workspace_prompt"):
         sys_parts.append(state["workspace_prompt"].strip())
     system_prompt = "\n\n".join(sys_parts)
@@ -136,12 +145,16 @@ def _assemble_prompts(state: RagState, chunks: list[dict[str, Any]], messages: l
 
     user_parts = [
         "Recent conversation:",
+        "<chat_history>",
         history_text,
+        "</chat_history>",
         "",
         "Relevant context from group documents and past discussion:",
+        "<documents>",
         context_text,
+        "</documents>",
         "",
-        f"Question: {state['question']}",
+        f"Question: {_as_data(state['question'])}",
     ]
     if was_trimmed:
         user_parts.extend(["", "[Note: Response context was prioritized for relevance within context window limits]"])

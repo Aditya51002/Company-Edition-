@@ -1,4 +1,5 @@
-import { AppError, ValidationError } from './AppError.js';
+import { ValidationError } from './AppError.js';
+import { isPublicError, toPublicError } from './publicError.js';
 
 export const SOCKET_EVENTS = Object.freeze({
 	GROUP_JOIN: 'group:join',
@@ -30,22 +31,18 @@ export const SOCKET_EVENTS = Object.freeze({
 });
 
 function safeError(error) {
-	if (error instanceof AppError) return { code: error.code, message: error.message };
-	return { code: 'INTERNAL_ERROR', message: 'An unexpected socket error occurred' };
+	const safe = isPublicError(error) ? error : toPublicError(error);
+	return { code: safe.code, message: safe.message };
 }
 
 export function acknowledgeSuccess(ack, data = {}) {
 	if (typeof ack === 'function') ack({ success: true, data });
 }
 
-export function acknowledgeError(ack, error) {
-	if (typeof ack === 'function') ack({ success: false, error: safeError(error) });
-}
-
 export function emitSocketError(socket, error, ack) {
 	const payload = { success: false, error: safeError(error) };
-	acknowledgeError(ack, error);
-	if (typeof ack !== 'function') socket.emit(SOCKET_EVENTS.SOCKET_ERROR, payload);
+	if (typeof ack === 'function') ack(payload);
+	else socket.emit(SOCKET_EVENTS.SOCKET_ERROR, payload);
 }
 
 export function registerSocketHandler(socket, event, handler, { logger, beforeHandle } = {}) {

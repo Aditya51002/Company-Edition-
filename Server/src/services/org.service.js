@@ -15,6 +15,7 @@ import departmentService, { GENERAL_DEPARTMENT_NAME, slugifyDepartmentName } fro
 import Department from '../models/Department.js';
 import { requireOrgUser } from './orgScope.service.js';
 import { revokeUserSessions } from '../socket/realtime.js';
+import { isPublicError, toPublicError } from '../utils/publicError.js';
 
 // 12 URL-safe characters from 9 random bytes. Returned to the admin once; only the hash is stored.
 // Starts with a letter or digit so spreadsheets never read the credentials CSV cell as a formula.
@@ -268,7 +269,7 @@ export function createOrgService({ logger = defaultLogger, groups = groupService
 				Object.assign(result, { status: 'created', message: 'Created', temporaryPassword });
 				createdCount += 1;
 			} catch (error) {
-				result.message = error.message;
+				result.message = isPublicError(error) ? error.message : toPublicError(error, { what: 'This row could not be created' }).message;
 			}
 		}
 

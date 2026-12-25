@@ -3,6 +3,7 @@ import Group from '../../models/Group.js';
 import { toMessageDto } from '../../mappers/message.mapper.js';
 import { DependencyError, ValidationError, WorkspacePolicyViolation } from '../../utils/AppError.js';
 import defaultLogger, { assertLogger } from '../../utils/logger.js';
+import { isPublicError, toPublicError } from '../../utils/publicError.js';
 import { AI_CONFIG } from '../../config/ai.config.js';
 import { getIO } from '../../socket/index.js';
 import eventBus from '../eventBus.service.js';
@@ -58,18 +59,19 @@ export function createAiOrchestrator({
 } = {}) {
 	assertLogger(logger);
 
+	function emit(onEvent, event, data) {
+		if (typeof onEvent !== 'function') return;
+		try {
+			onEvent({ event, data });
+		} catch (err) {
+			logger.error('Error in AI orchestrator event listener', { error: err });
+		}
+	}
+
 	async function answer({ orgId, groupId, question, userId, stream = false, requestId, onEvent }) {
 		const startTime = Date.now();
 
-		function emitEvent(event, data) {
-			if (typeof onEvent === 'function') {
-				try {
-					onEvent({ event, data });
-				} catch (err) {
-					logger.error('Error in AI orchestrator event listener', { error: err });
-				}
-			}
-		}
+		const emitEvent = (event, data) => emit(onEvent, event, data);
 
 		const group = await Group.findOne({ _id: groupId, orgId })
 			.select('orgId name aiConfiguration promptTemplate')
@@ -98,15 +100,6 @@ export function createAiOrchestrator({
 				message: authResult.message,
 			});
 
-			emitEvent('ai:error', {
-				code: 'CAPABILITY_DENIED',
-				message: policyViolationErr.message,
-				requiredCapability: authResult.missingCapability,
-				enabledCapabilities: authResult.enabledCapabilities,
-				blockedCapabilities: authResult.blockedCapabilities,
-				risk: authResult.risk,
-			});
-
 			throw policyViolationErr;
 		}
 
@@ -120,131 +113,121 @@ export function createAiOrchestrator({
 			contextChunkLimit: AI_CONFIG.retrieval.contextChunkLimit,
 		};
 
-		try {
-			const recentLimit = Math.min(AI_CONFIG.retrieval.recentMessagesLimit, 50);
-			const recentMessages = await messages.getRecentConversation({ orgId, groupId, limit: recentLimit });
+		const recentLimit = Math.min(AI_CONFIG.retrieval.recentMessagesLimit, 50);
+		const recentMessages = await messages.getRecentConversation({ orgId, groupId, limit: recentLimit });
 
-			const payload = {
-				orgId: group.orgId.toString(),
-				groupId: groupId.toString(),
-				question: question.trim(),
-				groupName,
-				workspacePrompt,
-				recentMessages: recentMessages.map((m) => ({
-					senderName: m.sender?.name || m.sender?.username || (m.type === 'ai' ? 'Collix AI' : 'User'),
-					type: m.type,
-					message: m.message || '',
-				})),
-				// Streamed deltas would reach clients before validateResponse runs, so only stream when code output is allowed.
-				stream: Boolean(stream) && isCapabilityEnabledInConfig(group?.aiConfiguration, 'CODE_REVIEW'),
-				options: aiOptions,
-			};
+		const payload = {
+			orgId: group.orgId.toString(),
+			groupId: groupId.toString(),
+			question: question.trim(),
+			groupName,
+			workspacePrompt,
+			recentMessages: recentMessages.map((m) => ({
+				senderName: m.sender?.name || m.sender?.username || (m.type === 'ai' ? 'Collix AI' : 'User'),
+				type: m.type,
+				message: m.message || '',
+			})),
+			// Streamed deltas would reach clients before validateResponse runs, so only stream when code output is allowed.
+			stream: Boolean(stream) && isCapabilityEnabledInConfig(group?.aiConfiguration, 'CODE_REVIEW'),
+			options: aiOptions,
+		};
 
-			const resp = await fetch(`${AI_SERVICE_URL}/ask`, {
-				method: 'POST',
-				headers: {
-					'Content-Type': 'application/json',
-					'X-AI-Service-Token': process.env.AI_SERVICE_TOKEN || '',
-				},
-				body: JSON.stringify(payload),
-				signal: AbortSignal.timeout(AI_CONFIG.timeoutMs),
-			});
+		const resp = await fetch(`${AI_SERVICE_URL}/ask`, {
+			method: 'POST',
+			headers: {
+				'Content-Type': 'application/json',
+				'X-AI-Service-Token': process.env.AI_SERVICE_TOKEN || '',
+			},
+			body: JSON.stringify(payload),
+			signal: AbortSignal.timeout(AI_CONFIG.timeoutMs),
+		});
 
-			if (!resp.ok) {
-				const errText = await resp.text();
-				throw new DependencyError(`AI service error (${resp.status}): ${errText}`);
-			}
-
-			const aiResult = payload.stream
-				? await parseSseStream(resp, (ev, data) => emitEvent(ev, { ...data, groupId }))
-				: await resp.json();
-
-			let answerText = aiResult.answer || '';
-			const responseCheck = responsePolicyScanner.validateResponse({
-				responseText: answerText,
-				aiConfiguration: group?.aiConfiguration,
-			});
-			if (responseCheck.violatesPolicy) {
-				answerText = responseCheck.sanitizedResponse;
-			}
-
-			const processingTime = Date.now() - startTime;
-			const confidence = aiResult.confidence || { level: 'LOW', score: 0 };
-			const sources = aiResult.sources || [];
-			const trimmed = Boolean(aiResult.contextTrimmed) || (aiResult.retryAttempts || 0) > 0;
-
-			const aiMetadata = {
-				provider: aiResult.provider || 'groq',
-				model: aiResult.model || aiOptions.model,
-				displayName: AI_CONFIG.identity.displayName,
-				promptVersion: aiResult.promptVersion || AI_CONFIG.promptVersion,
-				confidence,
-				citations: sources,
-				sources,
-				ai: true,
-				processingTime,
-				retryAttempts: aiResult.retryAttempts || 0,
-				contextTrimmed: trimmed,
-				trimmedNote: trimmed
-					? 'For this response, recent conversation and top document excerpts were prioritized to stay within context limits.'
-					: null,
-				usage: aiResult.usage || {},
-			};
-
-			const savedMessage = await messages.createSystemMessage({
-				orgId,
-				groupId,
-				message: answerText,
-				type: 'ai',
-				aiMetadata,
-			});
-
-			const messageDto = toMessageDto(savedMessage, {
-				author: {
-					id: 'collix_ai',
-					_id: 'collix_ai',
-					name: 'Collix AI',
-					username: 'collix_ai',
-					type: 'ai',
-					presence: 'online',
-				},
-			});
-
-			const io = getIO();
-			if (io) io.to(`group:${groupId}`).emit('new-message', messageDto);
-
-			eventBus.publish('AI_RESPONSE_READY', {
-				orgId: orgId.toString(),
-				groupId: groupId.toString(),
-				askedBy: userId,
-				messageId: savedMessage._id.toString(),
-			});
-			emitEvent('new-message', messageDto);
-			emitEvent('ai:complete', {
-				message: messageDto,
-				answer: answerText,
-				confidence,
-				sources,
-				aiMetadata,
-				groupId,
-			});
-
-			return {
-				message: messageDto,
-				answer: answerText,
-				confidence,
-				sources,
-				aiMetadata,
-			};
-		} catch (err) {
-			logger.error('Error during AI orchestration processing:', { error: err, groupId, userId });
-			emitEvent('ai:error', {
-				error: { code: err.code || 'AI_ORCHESTRATION_ERROR', message: err.message },
-				message: err.message,
-				groupId,
-			});
-			throw err;
+		if (!resp.ok) {
+			const errText = await resp.text();
+			throw new DependencyError(`AI service error (${resp.status}): ${errText}`);
 		}
+
+		const aiResult = payload.stream
+			? await parseSseStream(resp, (ev, data) => emitEvent(ev, { ...data, groupId }))
+			: await resp.json();
+
+		let answerText = aiResult.answer || '';
+		const responseCheck = responsePolicyScanner.validateResponse({
+			responseText: answerText,
+			aiConfiguration: group?.aiConfiguration,
+		});
+		if (responseCheck.violatesPolicy) {
+			answerText = responseCheck.sanitizedResponse;
+		}
+
+		const processingTime = Date.now() - startTime;
+		const confidence = aiResult.confidence || { level: 'LOW', score: 0 };
+		const sources = aiResult.sources || [];
+		const trimmed = Boolean(aiResult.contextTrimmed) || (aiResult.retryAttempts || 0) > 0;
+
+		const aiMetadata = {
+			provider: aiResult.provider || 'groq',
+			model: aiResult.model || aiOptions.model,
+			displayName: AI_CONFIG.identity.displayName,
+			promptVersion: aiResult.promptVersion || AI_CONFIG.promptVersion,
+			confidence,
+			citations: sources,
+			sources,
+			ai: true,
+			processingTime,
+			retryAttempts: aiResult.retryAttempts || 0,
+			contextTrimmed: trimmed,
+			trimmedNote: trimmed
+				? 'For this response, recent conversation and top document excerpts were prioritized to stay within context limits.'
+				: null,
+			usage: aiResult.usage || {},
+		};
+
+		const savedMessage = await messages.createSystemMessage({
+			orgId,
+			groupId,
+			message: answerText,
+			type: 'ai',
+			aiMetadata,
+		});
+
+		const messageDto = toMessageDto(savedMessage, {
+			author: {
+				id: 'collix_ai',
+				_id: 'collix_ai',
+				name: 'Collix AI',
+				username: 'collix_ai',
+				type: 'ai',
+				presence: 'online',
+			},
+		});
+
+		const io = getIO();
+		if (io) io.to(`group:${groupId}`).emit('new-message', messageDto);
+
+		eventBus.publish('AI_RESPONSE_READY', {
+			orgId: orgId.toString(),
+			groupId: groupId.toString(),
+			askedBy: userId,
+			messageId: savedMessage._id.toString(),
+		});
+		emitEvent('new-message', messageDto);
+		emitEvent('ai:complete', {
+			message: messageDto,
+			answer: answerText,
+			confidence,
+			sources,
+			aiMetadata,
+			groupId,
+		});
+
+		return {
+			message: messageDto,
+			answer: answerText,
+			confidence,
+			sources,
+			aiMetadata,
+		};
 	}
 
 	// The one door for AI questions from HTTP and socket, so the limits are applied here.
@@ -257,12 +240,22 @@ export function createAiOrchestrator({
 		if (!userId) throw new ValidationError('Authenticated user ID is required');
 		if (!orgId) throw new ValidationError('Company context is required');
 
-		await messages.requireMembership(orgId, groupId, userId);
-		const finish = await startAiQuestion({ orgId, userId });
+		let finish;
 		try {
+			await messages.requireMembership(orgId, groupId, userId);
+			finish = await startAiQuestion({ orgId, userId });
 			return await answer(request);
+		} catch (error) {
+			const safe = isPublicError(error)
+				? error
+				: toPublicError(error, { what: 'Collix AI could not answer just now', context: { groupId, userId }, log: logger });
+			const { code, message, requiredCapability, enabledCapabilities, blockedCapabilities, risk } = safe;
+			emit(request.onEvent, 'ai:error', code === 'CAPABILITY_DENIED'
+				? { groupId, code, message, requiredCapability, enabledCapabilities, blockedCapabilities, risk }
+				: { groupId, message, error: { code, message } });
+			throw safe;
 		} finally {
-			finish();
+			finish?.();
 		}
 	}
 

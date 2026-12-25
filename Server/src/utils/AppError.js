@@ -88,5 +88,6 @@ export class PromptTooLargeError extends AppError {
 export class NotImplementedError extends AppError {
 	constructor(feature = 'This operation') {
 		super(`${feature} is not implemented`, { statusCode: 501, code: 'NOT_IMPLEMENTED' });
+		this.isPublic = true;
 	}
 }

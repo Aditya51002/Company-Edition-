@@ -2,6 +2,10 @@ import { SendHorizontal } from 'lucide-react';
 import { useLayoutEffect, useRef, useState, useEffect, useCallback } from 'react';
 import toast from 'react-hot-toast';
 import useSocket from '../../hooks/useSocket.jsx';
+import { routeMessage, sendProblem } from '../../utils/composer.js';
+
+const NOT_CONNECTED = 'Not connected, try again';
+const SEND_TIMEOUT_MS = 10000;
 
 function AskAIBox({ onUploadDocuments, onAddDocuments, onOpenDocuments, onAskAi, activeGroupId }) {
   const { socket, isConnected } = useSocket();
@@ -60,7 +64,7 @@ function AskAIBox({ onUploadDocuments, onAddDocuments, onOpenDocuments, onAskAi,
   };
 
   const addAiMention = () => {
-    setQuestion((current) => (current.includes('@AI') ? current : `@AI ${current}`.trim()));
+    setQuestion((current) => (routeMessage(current).to === 'ai' ? current : `@AI ${current}`.trim()));
     setPlusOpen(false);
     textareaRef.current?.focus();
   };
@@ -113,50 +117,40 @@ function AskAIBox({ onUploadDocuments, onAddDocuments, onOpenDocuments, onAskAi,
       return;
     }
 
-    // AI Query handler if input has @AI mention or onAskAi is present
-    if (trimmedQuestion.startsWith('@AI') || trimmedQuestion.startsWith('@ai')) {
-      const queryText = trimmedQuestion.replace(/^@ai\s*/i, '').trim();
-      if (!queryText) {
-        toast.error('Please type a question after @AI.');
-        return;
-      }
-      if (onAskAi) {
-        onAskAi(queryText);
-        setQuestion('');
-        setPlusOpen(false);
-        return;
-      }
-    }
-
-    // Realtime Socket Message Send Flow
-    if (socket && isConnected && attachedFiles.length === 0) {
-      setSending(true);
-      socket.emit(
-        'message:send',
-        {
-          groupId: activeGroupId,
-          message: trimmedQuestion,
-          type: 'text',
-        },
-        (response) => {
-          setSending(false);
-          if (response?.error) {
-            toast.error(response.error.message || 'Failed to send message');
-          } else {
-            setQuestion('');
-          }
-        },
-      );
+    // Offline, nothing is sent anywhere: a normal message must never turn into an AI question.
+    if (!socket || !isConnected) {
+      toast.error(NOT_CONNECTED);
       return;
     }
 
-    if (onAskAi && trimmedQuestion) {
-      onAskAi(trimmedQuestion);
-      setQuestion('');
-      setAttachedFiles([]);
-      setUploadProgressMap({});
+    const route = routeMessage(trimmedQuestion);
+    if (route.to === 'ai') {
+      if (!route.text) {
+        toast.error('Please type a question after @AI.');
+        return;
+      }
       setPlusOpen(false);
+      setSending(true);
+      // The text stays in the box until the AI has answered, so a refusal or failure loses nothing.
+      Promise.resolve(onAskAi?.(route.text)).then((answered) => {
+        setSending(false);
+        if (answered) setQuestion('');
+      });
+      return;
     }
+
+    if (!trimmedQuestion) return;
+    setSending(true);
+    socket.timeout(SEND_TIMEOUT_MS).emit(
+      'message:send',
+      { groupId: activeGroupId, message: trimmedQuestion, type: 'text' },
+      (timedOut, response) => {
+        setSending(false);
+        const problem = sendProblem(timedOut, response);
+        if (problem) toast.error(problem);
+        else setQuestion('');
+      },
+    );
   };
 
   useEffect(() => {

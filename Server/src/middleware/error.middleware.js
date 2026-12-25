@@ -1,5 +1,5 @@
 import { AppError, AuthenticationError, AuthorizationError, ValidationError } from '../utils/AppError.js';
-import defaultLogger from '../utils/logger.js';
+import { toPublicError } from '../utils/publicError.js';
 
 function normalizeZodError(error) {
 	const issues = error?.issues || [];
@@ -125,15 +125,11 @@ export default function errorMiddleware(err, req, res, next) {
 
 	const normalized = normalizeError(err);
 
-	// Log complete error stack trace to server console for debugging without exposing to client
+	// Server faults: the details go to the log, the person gets a fixed message with a request ID.
 	if (normalized.statusCode >= 500) {
-		defaultLogger.error('Unhandled API Error:', {
-			message: err?.message || 'Server Error',
-			stack: err?.stack || err,
-			statusCode: normalized.statusCode,
-			path: req?.originalUrl,
-			method: req?.method,
-		});
+		const safe = err?.isPublic ? err : toPublicError(err, { context: { path: req?.originalUrl, method: req?.method } });
+		normalized.message = safe.message;
+		normalized.details = undefined;
 	}
 
 	const payload = {
@@ -142,7 +138,7 @@ export default function errorMiddleware(err, req, res, next) {
 		error: {
 			code: normalized.code,
 			statusCode: normalized.statusCode,
-			details: normalized.statusCode >= 500 && process.env.NODE_ENV === 'production' ? undefined : normalized.details,
+			details: normalized.details,
 		},
 	};
 
