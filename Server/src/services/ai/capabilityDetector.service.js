@@ -8,42 +8,17 @@ const DEFAULT_THRESHOLD = intentPatternsConfig.scoreThreshold || 40;
  * Operates with 0ms LLM latency and zero token consumption.
  */
 export function createCapabilityDetector({ config = intentPatternsConfig } = {}) {
+	// "{ASK}" in a rule stands for the shared way a request begins.
+	const rules = Object.fromEntries(Object.entries(config.capabilities).map(([key, { regexes = [] }]) => [
+		key,
+		regexes.map((source) => new RegExp(source.replace('{ASK}', () => config.requestStart), 'i')),
+	]));
+
 	const capabilitiesConfig = config.capabilities || {};
 
+	// Each rule describes asking the AI for this kind of work. A word on its own never counts.
 	function scorePromptForCapability(promptText, capKey) {
-		const capData = capabilitiesConfig[capKey];
-		if (!capData) return 0;
-
-		let score = 0;
-		const lowerPrompt = promptText.toLowerCase();
-
-		// 1. Regex Rule Matching (High Weight boost)
-		if (Array.isArray(capData.regexes)) {
-			for (const regexStr of capData.regexes) {
-				try {
-					const regex = new RegExp(regexStr, 'i');
-					if (regex.test(promptText)) {
-						score += 60;
-					}
-				} catch {
-					// Ignore invalid regex string if any
-				}
-			}
-		}
-
-		// 2. Keyword & Phrase Weight Scoring
-		if (Array.isArray(capData.patterns)) {
-			for (const patternObj of capData.patterns) {
-				const kw = (patternObj.keyword || '').toLowerCase();
-				if (!kw) continue;
-
-				if (lowerPrompt.includes(kw)) {
-					score += patternObj.weight || 30;
-				}
-			}
-		}
-
-		return score;
+		return 60 * (rules[capKey] || []).filter((regex) => regex.test(promptText)).length;
 	}
 
 	function detectIntent(promptText = '') {

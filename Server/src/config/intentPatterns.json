@@ -1,15 +1,15 @@
 {
+  "requestStart": "(?:^|[.!?;:,\\n]|(?<=^(?:(?:please|can\\s{1,3}you|could\\s{1,3}you)[ ,]{1,3}){0,2}(?:summari[sz]e|read|explain|review|check|analy[sz]e|translate|search|go\\s{1,3}through|take|find|write|design|create|draft|give\\s{1,3}me|look\\s{1,3}at|brainstorm)\\b[^.?!\\n]{0,80})\\b(?:and|then)\\b|\\b(?=(?:can|could|would|will)\\s+you\\b|please\\b))[^\\S\\n]*(?:(?:please|kindly|also|just|now|quickly|hey|hi|ai)\\b[^\\w\\n]{0,3}){0,4}(?:(?:(?:can|could|would|will)\\s+you\\s+|help\\s+me\\s+(?:to\\s+)?|i\\s+(?:need|want)\\s+you\\s+to\\s+|let'?s\\s+)(?:(?:please|kindly|also|just|now|quickly|hey|hi|ai)\\b[^\\w\\n]{0,3}){0,4})?",
   "capabilities": {
     "CODE_REVIEW": {
       "risk": "CRITICAL",
       "defaultMaxTokens": 2000,
       "aliases": ["codeReview", "CODE_REVIEW", "code_review"],
-      "patterns": [],
       "regexes": [
-        "(?:^|[.!?;:,\\n]|\\b(?:and|then)\\b|\\b(?=(?:can|could|would|will)\\s+you\\b|please\\b))[^\\S\\n]*(?:(?:please|kindly|also|just|now|quickly|hey|hi|ai)\\b[^\\w\\n]{0,3}){0,4}(?:(?:(?:can|could|would|will)\\s+you\\s+|help\\s+me\\s+(?:to\\s+)?|i\\s+(?:need|want)\\s+you\\s+to\\s+|let'?s\\s+)(?:(?:please|kindly|also|just|now|quickly|hey|hi|ai)\\b[^\\w\\n]{0,3}){0,4})?(?:write|implement|code|generate|develop|debug|refactor|optimi[sz]e)\\b(?:(?!\\b(?:about|regarding|on|of|for|from|summary|email|report|note|message|status|update)\\b)[^.?!\\n]){0,50}?\\b(?:code|script|function|method|class|component|program|algorithm|endpoint|sql|query|snippet|implementation|regex|unit\\s+tests?|linked\\s+list|binary\\s+search|\\w*sort)\\b(?!\\s*(?:review|freeze|of\\s+conduct|name|owner|task|ticket|meeting|deadline|status)\\b)",
-        "(?:^|[.!?;:,\\n]|\\b(?:and|then)\\b|\\b(?=(?:can|could|would|will)\\s+you\\b|please\\b))[^\\S\\n]*(?:(?:please|kindly|also|just|now|quickly|hey|hi|ai)\\b[^\\w\\n]{0,3}){0,4}(?:(?:(?:can|could|would|will)\\s+you\\s+|help\\s+me\\s+(?:to\\s+)?|i\\s+(?:need|want)\\s+you\\s+to\\s+|let'?s\\s+)(?:(?:please|kindly|also|just|now|quickly|hey|hi|ai)\\b[^\\w\\n]{0,3}){0,4})?(?:create|make|build|write|give\\s+me|show\\s+me|provide|produce|i\\s+need|i\\s+want|can\\s+i\\s+(?:get|have))\\b(?:(?!\\b(?:about|regarding|on|of|for|from|summary|email|report|note|message|status|update)\\b)[^.?!\\n]){0,50}?\\b(?:code|snippet|regex|sql|unit\\s+tests?|function|algorithm|implementation|react\\s+component|(?:python|java|javascript|typescript|bash|shell|sql|powershell|rust|c\\+\\+)\\s+(?:script|class|method|program|query|component|endpoint))(?![\\w+])(?!\\s*(?:review|freeze|of\\s+conduct|name|owner|task|ticket|meeting|deadline|status)\\b)",
-        "(?:^|[.!?;:,\\n]|\\b(?:and|then)\\b|\\b(?=(?:can|could|would|will)\\s+you\\b|please\\b))[^\\S\\n]*(?:(?:please|kindly|also|just|now|quickly|hey|hi|ai)\\b[^\\w\\n]{0,3}){0,4}(?:(?:(?:can|could|would|will)\\s+you\\s+|help\\s+me\\s+(?:to\\s+)?|i\\s+(?:need|want)\\s+you\\s+to\\s+|let'?s\\s+)(?:(?:please|kindly|also|just|now|quickly|hey|hi|ai)\\b[^\\w\\n]{0,3}){0,4})?(?:write|code|implement|generate)\\b(?:(?!\\b(?:about|regarding|on|of|for|from|summary|email|report|note|message|status|update)\\b)[^.?!\\n]){0,50}?\\bin\\s+(?:python|java|javascript|typescript|bash|shell|sql|powershell|rust|c\\+\\+)(?![\\w+])",
-        "(?:^|[.!?;:,\\n]|\\b(?:and|then)\\b|\\b(?=(?:can|could|would|will)\\s+you\\b|please\\b))[^\\S\\n]*(?:(?:please|kindly|also|just|now|quickly|hey|hi|ai)\\b[^\\w\\n]{0,3}){0,4}(?:(?:(?:can|could|would|will)\\s+you\\s+|help\\s+me\\s+(?:to\\s+)?|i\\s+(?:need|want)\\s+you\\s+to\\s+|let'?s\\s+)(?:(?:please|kindly|also|just|now|quickly|hey|hi|ai)\\b[^\\w\\n]{0,3}){0,4})?fix\\b(?:(?!\\b(?:about|regarding|on|of|for|from|summary|email|report|note|message|status|update)\\b)[^.?!\\n]){0,50}?\\b(?:bug|code|function|script|component|class|syntax\\s+error|compile\\s+error)\\b(?!\\s*(?:review|freeze|of\\s+conduct|name|owner|task|ticket|meeting|deadline|status)\\b)",
+        "{ASK}(?:write|implement|code|generate|develop|debug|refactor|optimi[sz]e)\\b(?:(?!\\b(?:about|regarding|on|of|for|from|summary|email|report|note|message|status|update)\\b)[^.?!\\n]){0,50}?\\b(?:code|script|function|method|class|component|program|algorithm|endpoint|sql|query|snippet|implementation|regex|unit\\s+tests?|linked\\s+list|binary\\s+search|\\w*sort)\\b(?!\\s*(?:review|freeze|of\\s+conduct|name|owner|task|ticket|meeting|deadline|status)\\b)",
+        "{ASK}(?:create|make|build|write|give\\s+me|show\\s+me|provide|produce|i\\s+need|i\\s+want|can\\s+i\\s+(?:get|have))\\b(?:(?!\\b(?:about|regarding|on|of|for|from|summary|email|report|note|message|status|update)\\b)[^.?!\\n]){0,50}?\\b(?:code|snippet|regex|sql|unit\\s+tests?|function|algorithm|implementation|react\\s+component|(?:python|java|javascript|typescript|bash|shell|sql|powershell|rust|c\\+\\+)\\s+(?:script|class|method|program|query|component|endpoint))(?![\\w+])(?!\\s*(?:review|freeze|of\\s+conduct|name|owner|task|ticket|meeting|deadline|status)\\b)",
+        "{ASK}(?:write|code|implement|generate)\\b(?:(?!\\b(?:about|regarding|on|of|for|from|summary|email|report|note|message|status|update)\\b)[^.?!\\n]){0,50}?\\bin\\s+(?:python|java|javascript|typescript|bash|shell|sql|powershell|rust|c\\+\\+)(?![\\w+])",
+        "{ASK}fix\\b(?:(?!\\b(?:about|regarding|on|of|for|from|summary|email|report|note|message|status|update)\\b)[^.?!\\n]){0,50}?\\b(?:bug|code|function|script|component|class|syntax\\s+error|compile\\s+error)\\b(?!\\s*(?:review|freeze|of\\s+conduct|name|owner|task|ticket|meeting|deadline|status)\\b)",
         "\\bhow\\s+(?:do\\s+i|to|can\\s+i|would\\s+i)\\s+(?:code|implement|program|debug|refactor)\\b",
         "```"
       ]
@@ -18,111 +18,54 @@
       "risk": "HIGH",
       "defaultMaxTokens": 2000,
       "aliases": ["architectureReview", "ARCHITECTURE_REVIEW", "architecture_review"],
-      "patterns": [
-        { "keyword": "architecture", "weight": 60 },
-        { "keyword": "system design", "weight": 60 },
-        { "keyword": "scalability", "weight": 50 },
-        { "keyword": "scalable", "weight": 45 },
-        { "keyword": "microservices", "weight": 50 },
-        { "keyword": "monolith", "weight": 45 },
-        { "keyword": "load balancer", "weight": 50 },
-        { "keyword": "database schema", "weight": 50 },
-        { "keyword": "infrastructure", "weight": 45 },
-        { "keyword": "high availability", "weight": 45 },
-        { "keyword": "bottleneck", "weight": 40 },
-        { "keyword": "serverless", "weight": 45 },
-        { "keyword": "topology", "weight": 50 },
-        { "keyword": "system blueprint", "weight": 55 }
-      ],
       "regexes": [
-        "(review|design|evaluate)\\s+(the|this|a)?\\s*(architecture|system|infrastructure|topology)",
-        "design\\s+a\\s+(scalable|distributed|microservice|cloud)\\s+(backend|system|architecture)",
-        "how\\s+to\\s+scale\\s+(this|our|a)\\s+(system|database|application|backend)"
+        "{ASK}(?:design|architect|evaluate|critique|assess|review|improve|optimi[sz]e|scale)\\b[^.?!\\n]{0,50}?\\b(?:architecture|system\\s+design|system\\s+blueprint|infrastructure|topology|database\\s+schema|microservices?|backend|distributed\\s+system|load\\s+balanc\\w+)\\b(?!\\s*(?:decision|meeting|notes?|doc|document|task|ticket|owner|deadline|status|date|time|budget|cost|team)\\b)",
+        "{ASK}(?:design|architect)\\b[^.?!\\n]{0,50}?\\bsystem\\b(?!\\s*(?:decision|meeting|notes?|doc|document|task|ticket|owner|deadline|status|date|time|budget|cost|team)\\b)",
+        "{ASK}(?:(?:create|draft|propose|suggest|recommend|draw|plan|sketch|write|provide|give|show)\\s+|i\\s+(?:need|want)\\s+)(?:me\\s+|us\\s+)?(?:a|an)\\b[^.?!\\n]{0,50}?\\b(?:architecture|system\\s+design|system\\s+blueprint|infrastructure|topology|database\\s+schema|microservices?|backend|distributed\\s+system|load\\s+balanc\\w+)\\b(?!\\s*(?:decision|meeting|notes?|doc|document|task|ticket|owner|deadline|status|date|time|budget|cost|team)\\b)",
+        "\\bhow\\s+(?:do\\s+i|to|can\\s+i|should\\s+(?:i|we)|would\\s+you)\\s+(?:scale|design|architect)\\b[^.?!\\n]{0,50}?\\b(?:system|database|application|app|backend|service|architecture)\\b"
       ]
     },
     "RESUME_REVIEW": {
       "risk": "MEDIUM",
       "defaultMaxTokens": 1800,
       "aliases": ["resumeReview", "RESUME_REVIEW", "resume_review"],
-      "patterns": [
-        { "keyword": "resume", "weight": 60 },
-        { "keyword": "cv", "weight": 60 },
-        { "keyword": "curriculum vitae", "weight": 60 },
-        { "keyword": "cover letter", "weight": 50 },
-        { "keyword": "work experience", "weight": 40 },
-        { "keyword": "job application", "weight": 45 },
-        { "keyword": "linkedin profile", "weight": 45 },
-        { "keyword": "work history", "weight": 40 }
-      ],
       "regexes": [
-        "(review|check|improve|rate|feedback\\s+on)\\s+(my|this|the)?\\s*(resume|cv|cover\\s+letter|profile)",
-        "how\\s+is\\s+my\\s+(resume|cv)",
-        "resume\\s+(tips|improvements|review|formatting)"
+        "{ASK}(?:review|check|improve|rate|rewrite|edit|proofread|polish|critique|write|create|draft|build|make|update|format|fix|look\\s+at|give\\s+(?:me\\s+)?feedback\\s+on|feedback\\s+on)\\b[^.?!\\n]{0,50}?\\b(?:my|a|an|this|the|his|her|their|your)\\s+(?:\\w+\\s+)?(?:resume|cv|curriculum\\s+vitae|cover\\s+letter|linkedin\\s+profile)\\b(?!\\s*(?:parser|screening|upload|feature|page|task|ticket|button|deadline|status|review\\s+meeting)\\b)",
+        "\\bhow\\s+is\\s+my\\s+(?:resume|cv)\\b",
+        "\\b(?:tips|advice|feedback)\\s+(?:for|on)\\s+my\\s+(?:resume|cv|cover\\s+letter)\\b"
       ]
     },
     "CAREER_GUIDANCE": {
       "risk": "LOW",
       "defaultMaxTokens": 1500,
       "aliases": ["careerCoaching", "careerGuidance", "CAREER_GUIDANCE", "career_guidance"],
-      "patterns": [
-        { "keyword": "career", "weight": 60 },
-        { "keyword": "interview", "weight": 50 },
-        { "keyword": "job offer", "weight": 50 },
-        { "keyword": "salary", "weight": 45 },
-        { "keyword": "promotion", "weight": 40 },
-        { "keyword": "roadmap", "weight": 40 },
-        { "keyword": "certificate", "weight": 35 },
-        { "keyword": "certification", "weight": 35 },
-        { "keyword": "career advice", "weight": 60 },
-        { "keyword": "career path", "weight": 55 }
-      ],
       "regexes": [
-        "career\\s+(advice|guidance|path|roadmap|transition)",
-        "(prepare|prep)\\s+for\\s+(an|a)?\\s*(interview|job\\s+interview)",
-        "how\\s+to\\s+(become|get\\s+promoted|negotiate\\s+salary)"
+        "{ASK}(?:give\\s+me|i\\s+need|i\\s+want|provide|share|offer|suggest)\\b[^.?!\\n]{0,50}?\\bcareer\\s+(?:advice|guidance|roadmap|path|plan)\\b",
+        "{ASK}(?:give\\s+me|conduct|run|do|take|start|simulate|i\\s+need|i\\s+want)\\b[^.?!\\n]{0,50}?\\b(?:mock\\s+interview|interview\\s+(?:tips|coaching|prep\\w*))\\b",
+        "{ASK}(?:interview\\s+me|mock\\s+interview\\s+me|(?:prepare|prep|coach)\\s+me\\b[^.?!\\n]{0,50}?\\binterview)\\b",
+        "\\b(?:help\\s+me\\s+(?:to\\s+)?|how\\s+(?:do\\s+i|should\\s+i|can\\s+i|to)\\s+)(?:prepare|prep|practi[cs]e)\\b[^.?!\\n]{0,50}?\\binterview\\b",
+        "\\bhow\\s+(?:do\\s+i|can\\s+i|should\\s+i|to)\\s+(?:become|get\\s+promoted|get\\s+a\\s+(?:raise|promotion|job)|negotiate\\b[^.?!\\n]{0,30}?\\bsalary|(?:change|switch)\\s+careers?)\\b",
+        "\\b(?:what|which)\\s+(?:career|certification)\\b[^.?!\\n]{0,40}?\\bshould\\s+i\\b"
       ]
     },
     "DOCUMENT_QA": {
       "risk": "LOW",
       "defaultMaxTokens": 2500,
       "aliases": ["documentQA", "DOCUMENT_QA", "document_qa"],
-      "patterns": [
-        { "keyword": "document", "weight": 45 },
-        { "keyword": "pdf", "weight": 50 },
-        { "keyword": "file", "weight": 35 },
-        { "keyword": "chapter", "weight": 40 },
-        { "keyword": "page", "weight": 35 },
-        { "keyword": "summarize", "weight": 40 },
-        { "keyword": "uploaded", "weight": 40 },
-        { "keyword": "knowledge base", "weight": 45 },
-        { "keyword": "excerpt", "weight": 40 }
-      ],
       "regexes": [
-        "what\\s+does\\s+the\\s+(document|pdf|file)\\s+say",
-        "summarize\\s+(this|the|uploaded)?\\s*(document|pdf|file|chapter)",
-        "in\\s+(this|the)\\s+(pdf|document|file)",
-        "what\\s+(is|are)\\s+in\\s+(this|the)\\s+(pdf|document|file)"
+        "{ASK}(?:summari[sz]e|read|explain|analy[sz]e|search|review|go\\s+through|extract|translate|check)\\b[^.?!\\n]{0,50}?\\b(?:document|pdf|file|chapter|page|knowledge\\s+base)s?\\b(?!\\s*(?:upload|name|path|size|type|status|server|share|system)\\b)",
+        "\\bwhat\\s+(?:does|do|did)\\s+(?:the|this|these)\\s+(?:\\w+\\s+){0,2}(?:document|pdf|file)s?\\s+say\\b",
+        "\\bwhat(?:'s|\\s+is|\\s+are)\\s+(?:written\\s+)?in\\s+(?:this|the)\\s+(?:pdf|document|file)\\b",
+        "\\b(?:according\\s+to|based\\s+on)\\s+(?:the|this)\\s+(?:\\w+\\s+){0,2}(?:document|pdf|file)s?\\b"
       ]
     },
     "IDEA_BRAINSTORMING": {
       "risk": "LOW",
       "defaultMaxTokens": 1200,
       "aliases": ["brainstorming", "IDEA_BRAINSTORMING", "idea_brainstorming"],
-      "patterns": [
-        { "keyword": "brainstorm", "weight": 60 },
-        { "keyword": "idea", "weight": 40 },
-        { "keyword": "ideas", "weight": 45 },
-        { "keyword": "concept", "weight": 35 },
-        { "keyword": "startup", "weight": 45 },
-        { "keyword": "project ideas", "weight": 55 },
-        { "keyword": "feature ideas", "weight": 55 },
-        { "keyword": "innovate", "weight": 40 },
-        { "keyword": "suggestions", "weight": 35 }
-      ],
       "regexes": [
-        "brainstorm\\s+(some|new|startup|project|feature)?\\s*ideas",
-        "give\\s+me\\s+(some|project|startup)?\\s*ideas",
-        "suggest\\s+(features|ideas|concepts|topics)"
+        "{ASK}brainstorm\\b",
+        "{ASK}(?:give\\s+me|suggest|generate|come\\s+up\\s+with|propose|list|share|i\\s+need|i\\s+want|think\\s+of|help\\s+me\\s+(?:find|with))\\b(?:(?!\\b(?:the|our|those|these|that)\\b)[^.?!\\n]){0,50}?\\b(?:ideas|concepts|suggestions|topics|features)\\b(?!\\s*(?:we|from|that|they|discussed|agreed)\\b)"
       ]
     }
   },

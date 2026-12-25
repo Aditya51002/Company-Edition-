@@ -83,11 +83,74 @@ test('politer wordings are still requests to write code', () => {
 	]) assert.equal(allowed(question, DEFAULT_GROUP), false, question);
 });
 
+const CATEGORIES = {
+	codeReview: {
+		mentions: ['Who owns the code for the billing service?', 'When is the script due?'],
+		requests: ['Write a function that reverses a string'],
+	},
+	architectureReview: {
+		mentions: [
+			'What is our system architecture decision?', 'Did the team agree on the microservices design?',
+			'Who is handling the infrastructure budget?', 'Who will research and design the system?', 'Did the team plan and review the architecture?', 'Show me the database schema we agreed on',
+		],
+		requests: ['Read the notes and design a system for us', 'Design a system architecture for a food delivery app', 'How should we scale our database?'],
+	},
+	careerCoaching: {
+		mentions: [
+			'What did we decide in the interview with Priya?', 'Which candidates did we shortlist for the interview?',
+			'What are the interview questions we agreed on?', 'When is the salary review meeting?', 'What is on the product roadmap?',
+		],
+		requests: ['Give me a mock interview for a Java job', 'How do I negotiate my salary?'],
+	},
+	resumeReview: {
+		mentions: ['Did we receive the CV from the new candidate?', 'When do we resume the sprint?', 'Who will check when we resume testing?'],
+		requests: ['Please review my resume'],
+	},
+	documentQA: {
+		mentions: ['Who uploaded the file yesterday?', 'Is the design document ready?', 'Check the file upload bug status'],
+		requests: ['Summarize the uploaded PDF', 'What did the document say about pricing?'],
+	},
+	brainstorming: {
+		mentions: ['Which idea did the team pick?', 'When is the startup event?'],
+		requests: ['Brainstorm some ideas for the launch', 'Can you suggest some features for the app?'],
+	},
+};
+
+test('a category refuses requests to do that work, not questions that mention it', () => {
+	const off = { capabilities: Object.fromEntries(Object.keys(CATEGORIES).map((key) => [key, false])) };
+	for (const [key, { mentions, requests }] of Object.entries(CATEGORIES)) {
+		for (const question of mentions) {
+			for (const config of [off, DEFAULT_GROUP, {}]) assert.ok(allowed(question, config), `${key}: ${question}`);
+		}
+		for (const question of requests) {
+			assert.equal(allowed(question, off), false, `${key}: ${question}`);
+			assert.ok(allowed(question, { capabilities: { ...off.capabilities, [key]: true } }), `${key} on: ${question}`);
+		}
+	}
+});
+
+test('an answer that only mentions a command is kept, a command block is not', () => {
+	const violates = (responseText) => responsePolicy.validateResponse({ responseText, aiConfiguration: DEFAULT_GROUP }).violatesPolicy;
+	for (const text of [
+		'We will use docker compose for local setup', 'Run npm run build before release', 'The fix was to run `npm install` again.',
+		'Docker compose build is what we agreed on.', 'npm run build must pass before the release.', 'Ravi said kubectl get pods showed an error.',
+	]) assert.equal(violates(text), false, text);
+	for (const text of [
+		'docker compose up -d', 'Steps:\n  npm install express\n  npm run build', '$ kubectl get pods -n prod', '- sudo docker run -p 80:80 nginx',
+		'```\nnpm ci\n```', 'npm run build # build the app for release',
+	]) assert.equal(violates(text), true, text);
+});
+
 test('a question full of blank space or repeated words does not stall the server', () => {
-	for (const filler of [' ', '\n', ', ', 'and ', 'please ', 'write ', 'can you ', '. \n']) {
+	const words = ['write', 'design', 'design a', 'review my', 'give me', 'summarize', 'suggest', 'how do i', 'what is in the', 'according to the',
+		'import', 'select', 'public class a', 'docker compose up', 'npm run', 'def a(', 'FROM a'];
+	const fillers = [' ', '\n', ', ', 'and ', 'please ', 'can you ', '. \n', ...words.map((w) => `${w} `), ...words.map((w) => `${w}\n`),
+		...words.map((w) => w + ' '.repeat(2000))];
+	for (const filler of fillers) {
 		const started = Date.now();
-		detector.detectIntent(`a.${filler.repeat(20000)}a`);
-		responsePolicy.validateResponse({ responseText: `a${filler.repeat(20000)}a`, aiConfiguration: DEFAULT_GROUP });
+		const text = filler.repeat(Math.ceil(100000 / filler.length));
+		detector.detectIntent(`a.${text}a`);
+		responsePolicy.validateResponse({ responseText: `a${text}a`, aiConfiguration: DEFAULT_GROUP });
 		assert.ok(Date.now() - started < 1000, JSON.stringify(filler));
 	}
 });

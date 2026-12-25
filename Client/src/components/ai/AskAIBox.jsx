@@ -2,7 +2,7 @@ import { SendHorizontal } from 'lucide-react';
 import { useLayoutEffect, useRef, useState, useEffect, useCallback } from 'react';
 import toast from 'react-hot-toast';
 import useSocket from '../../hooks/useSocket.jsx';
-import { routeMessage } from '../../utils/composer.js';
+import { routeMessage, sendProblem } from '../../utils/composer.js';
 
 const NOT_CONNECTED = 'Not connected, try again';
 const SEND_TIMEOUT_MS = 10000;
@@ -146,13 +146,9 @@ function AskAIBox({ onUploadDocuments, onAddDocuments, onOpenDocuments, onAskAi,
       { groupId: activeGroupId, message: trimmedQuestion, type: 'text' },
       (timedOut, response) => {
         setSending(false);
-        if (timedOut) {
-          toast.error(NOT_CONNECTED);
-        } else if (response?.error) {
-          toast.error(response.error.message || 'Failed to send message');
-        } else {
-          setQuestion('');
-        }
+        const problem = sendProblem(timedOut, response);
+        if (problem) toast.error(problem);
+        else setQuestion('');
       },
     );
   };

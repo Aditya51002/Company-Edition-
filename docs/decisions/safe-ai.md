@@ -27,9 +27,11 @@ Any `<` that starts one of these two tags inside the data is replaced by `&lt;`.
 - Answers never load images. Only http, https and mailto links are clickable, in a new tab.
 - Server faults show one fixed message with a request ID. The log holds the cause, with tokens, keys and the query part of addresses removed.
 - AI errors and refusals go only to the person who asked.
-- With code help off, a question is refused when it is worded as a request to write or fix code, not when it only mentions code. The patterns must stay fast on very long input.
+- A question is refused only when it is worded as a request for the AI to do a turned-off kind of work, never because it mentions a word. This holds for every category. The shared request wording is `requestStart` in `intentPatterns.json`, written `{ASK}` in the rules. The patterns must stay fast on very long input.
+- An answer is replaced for code, or for a command on its own line, not for a sentence that mentions a command.
+- A send that gets no reply in 10 seconds says it may already have been sent.
 - A typed message goes to the AI only when it starts with the word "@AI".
 
-**Trade-off.** Telling a request from a mention by its wording is a guess; code in an answer is still replaced by the answer check. Marking text as data lowers, but does not remove, the chance that a model follows instructions inside it. The message box is locked while an AI question runs.
+**Trade-off.** Telling a request from a mention by its wording is a guess; code in an answer is still replaced by the answer check. A command written inside a sentence is kept. Marking text as data lowers, but does not remove, the chance that a model follows instructions inside it. The message box is locked while an AI question runs.
 
 **Revisit when** real questions are refused or let through wrongly, or the AI is given tools it can act with.
