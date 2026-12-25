@@ -2,6 +2,7 @@ import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import { getAllowedOrigins } from './config/socket.js';
+import { trustProxyHops } from './config/limits.js';
 import authRoutes from './routes/auth.routes.js';
 import groupRoutes from './routes/group.routes.js';
 import messageRoutes from './routes/message.routes.js';
@@ -13,6 +14,7 @@ import departmentRoutes from './routes/department.routes.js';
 import errorMiddleware from './middleware/error.middleware.js';
 
 const app = express();
+if (trustProxyHops()) app.set('trust proxy', trustProxyHops());
 
 const allowedOrigins = getAllowedOrigins();
 app.use(
