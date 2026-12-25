@@ -197,6 +197,7 @@ export function createGroupService({ logger = defaultLogger } = {}) {
 		const membership = await verifyMemberAccess({ orgId, groupId, userId });
 		if (membership.role === GROUP_ROLES.OWNER) throw new ConflictError('Transfer group ownership before leaving');
 		await GroupMember.deleteOne({ _id: membership._id, orgId });
+		removeUserFromGroupRoom(userId, groupId, 'left');
 		eventBus.publish('MEMBER_LEFT', { orgId: idString(orgId), groupId: idString(groupId), userId: idString(userId), userName: await userName(orgId, userId) });
 	}
 

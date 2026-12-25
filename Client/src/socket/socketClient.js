@@ -1,5 +1,6 @@
 import { io } from 'socket.io-client';
 import { UNAUTHORIZED_EVENT } from '../api/axiosClient.js';
+import { isStaleSession } from '../utils/session.js';
 
 let socket = null;
 let currentToken = null;
@@ -35,7 +36,9 @@ export function connectSocket(token) {
 
   socket.on('connect_error', (error) => {
     console.error('Socket authentication handshake error:', error.message || error);
-    if (error?.message === 'Unauthorized') window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
+    if (error?.message === 'Unauthorized' && !isStaleSession(token, localStorage.getItem('collix_token'))) {
+      window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
+    }
   });
 
   return socket;
