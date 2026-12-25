@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import authenticate from '../middleware/auth.middleware.js';
 import { uploadDocuments } from '../middleware/multer.middleware.js';
+import { uploadLimiter } from '../middleware/rateLimit.middleware.js';
 import { validate } from '../middleware/validate.middleware.js';
 import asyncHandler from '../utils/asyncHandler.js';
 import GroupMember from '../models/GroupMember.js';
@@ -23,7 +24,7 @@ const requireUploadMembership = asyncHandler(async (req, res, next) => {
  * POST /api/v1/groups/:groupId/documents
  * Upload one or more documents to a group.
  */
-router.post('/groups/:groupId/documents', authenticate, requireUploadMembership, uploadDocuments, validate({ params: validateDocumentParams }), create);
+router.post('/groups/:groupId/documents', authenticate, requireUploadMembership, uploadLimiter, uploadDocuments, validate({ params: validateDocumentParams }), create);
 
 /**
  * GET /api/v1/groups/:groupId/documents
@@ -47,7 +48,7 @@ router.get('/documents/:documentId', authenticate, validate({ params: validateDo
  * POST /api/v1/documents/:documentId/reprocess
  * Re-enqueue a failed or unindexed document for AI ingestion.
  */
-router.post('/documents/:documentId/reprocess', authenticate, validate({ params: validateDocumentParams }), reprocess);
+router.post('/documents/:documentId/reprocess', authenticate, uploadLimiter, validate({ params: validateDocumentParams }), reprocess);
 
 /**
  * DELETE /api/v1/documents/:documentId

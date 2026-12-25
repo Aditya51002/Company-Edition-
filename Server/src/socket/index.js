@@ -2,6 +2,7 @@ import { Server } from 'socket.io';
 import { createSocketConfig } from '../config/socket.js';
 import createSocketAuthMiddleware from '../middleware/socketAuth.middleware.js';
 import { toRealtimeUserDto } from '../mappers/user.mapper.js';
+import { limitMessages } from '../services/rateLimit.service.js';
 import groupService from '../services/group.service.js';
 import messageService from '../services/message.services.js';
 import presenceService from '../services/presence.services.js';
@@ -35,7 +36,12 @@ export function initializeSocketServer(httpServer, {
 }
 
 // Split from initializeSocketServer so tests can drive it with a fake io.
-export function registerConnectionHandlers(io, { groups, messages, presence, ai, rateLimitGuard, logger }) {
+// Same budget as the HTTP message route. AI questions are limited inside the orchestrator.
+async function limitSocketEvents({ event, socket }) {
+	if (event === SOCKET_EVENTS.MESSAGE_SEND) await limitMessages(socket.user._id);
+}
+
+export function registerConnectionHandlers(io, { groups, messages, presence, ai, rateLimitGuard = limitSocketEvents, logger }) {
 	// Presence only ever reaches the user's own company room.
 	function broadcastPresence(user, status) {
 		io.to(`org:${user.orgId}`).emit(SOCKET_EVENTS.PRESENCE_UPDATE, { user: toRealtimeUserDto(user), status });

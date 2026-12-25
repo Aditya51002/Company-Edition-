@@ -6,6 +6,7 @@ import defaultLogger, { assertLogger } from '../../utils/logger.js';
 import { AI_CONFIG } from '../../config/ai.config.js';
 import { getIO } from '../../socket/index.js';
 import eventBus from '../eventBus.service.js';
+import { startAiQuestion } from '../rateLimit.service.js';
 import capabilityDetector from '../ai/capabilityDetector.service.js';
 import workspacePolicyEngine from '../ai/workspacePolicyEngine.service.js';
 import responsePolicy from '../ai/responsePolicy.service.js';
@@ -57,7 +58,7 @@ export function createAiOrchestrator({
 } = {}) {
 	assertLogger(logger);
 
-	async function ask({ orgId, groupId, question, userId, stream = false, requestId, onEvent } = {}) {
+	async function answer({ orgId, groupId, question, userId, stream = false, requestId, onEvent }) {
 		const startTime = Date.now();
 
 		function emitEvent(event, data) {
@@ -69,15 +70,6 @@ export function createAiOrchestrator({
 				}
 			}
 		}
-
-		if (!groupId) throw new ValidationError('Group ID is required');
-		if (!question || typeof question !== 'string' || !question.trim()) {
-			throw new ValidationError('Question content is required');
-		}
-		if (!userId) throw new ValidationError('Authenticated user ID is required');
-		if (!orgId) throw new ValidationError('Company context is required');
-
-		await messages.requireMembership(orgId, groupId, userId);
 
 		const group = await Group.findOne({ _id: groupId, orgId })
 			.select('orgId name aiConfiguration promptTemplate')
@@ -252,6 +244,25 @@ export function createAiOrchestrator({
 				groupId,
 			});
 			throw err;
+		}
+	}
+
+	// The one door for AI questions from HTTP and socket, so the limits are applied here.
+	async function ask(request = {}) {
+		const { orgId, groupId, question, userId } = request;
+		if (!groupId) throw new ValidationError('Group ID is required');
+		if (!question || typeof question !== 'string' || !question.trim()) {
+			throw new ValidationError('Question content is required');
+		}
+		if (!userId) throw new ValidationError('Authenticated user ID is required');
+		if (!orgId) throw new ValidationError('Company context is required');
+
+		await messages.requireMembership(orgId, groupId, userId);
+		const finish = await startAiQuestion({ orgId, userId });
+		try {
+			return await answer(request);
+		} finally {
+			finish();
 		}
 	}
 

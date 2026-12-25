@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import authenticate from '../middleware/auth.middleware.js';
-import { changePasswordLimiter, loginAccountLimiter, loginIpLimiter, signupLimiter } from '../middleware/rateLimit.middleware.js';
+import { changePasswordLimiter, loginAccountIpLimiter, loginAccountLimiter, loginIpLimiter, signupLimiter } from '../middleware/rateLimit.middleware.js';
 import { validate } from '../middleware/validate.middleware.js';
 import { changePassword, login, logout, me, search, signupCompany } from '../controllers/auth.controller.js';
 import { validateChangePasswordInput, validateLoginInput, validateSignupCompanyInput } from '../validators/auth.validator.js';
@@ -17,7 +17,7 @@ router.post('/signup-company', signupLimiter, validate({ body: validateSignupCom
  * POST /api/v1/auth/login
  * Authenticate with workspace slug + login ID + password.
  */
-router.post('/login', loginIpLimiter, loginAccountLimiter, validate({ body: validateLoginInput }), login);
+router.post('/login', loginIpLimiter, loginAccountIpLimiter, loginAccountLimiter, validate({ body: validateLoginInput }), login);
 
 /**
  * POST /api/v1/auth/change-password

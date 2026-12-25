@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import authenticate from '../middleware/auth.middleware.js';
 import { validate } from '../middleware/validate.middleware.js';
+import { groupCreationLimiter } from '../middleware/rateLimit.middleware.js';
 import { addMember, archive, browse, configureAI, create, getAIConfig, getById, join, leave, list, listMembers, removeMember, transferOwnership } from '../controllers/group.controller.js';
 import { validateAddMemberInput, validateGroupMemberParams, validateGroupParams, validateNewGroup, validateUserIdBody } from '../validators/group.validator.js';
 import { validatePagination } from '../validators/message.validator.js';
@@ -25,7 +26,7 @@ router.get('/groups/browse', authenticate, validate({ query: validatePagination 
  * POST /api/v1/groups
  * Create a new group.
  */
-router.post('/groups', authenticate, validate({ body: validateNewGroup }), create);
+router.post('/groups', authenticate, groupCreationLimiter, validate({ body: validateNewGroup }), create);
 
 /**
  * GET /api/v1/groups/:groupId
