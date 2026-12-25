@@ -12,6 +12,7 @@ import capabilityDetector from '../ai/capabilityDetector.service.js';
 import workspacePolicyEngine from '../ai/workspacePolicyEngine.service.js';
 import responsePolicy from '../ai/responsePolicy.service.js';
 import { isCapabilityEnabledInConfig } from '../ai/workspacePolicyEngine.service.js';
+import { fromParent } from '../../models/plugins/requireOrgFilter.js';
 
 const AI_SERVICE_URL = (process.env.AI_SERVICE_URL || 'http://localhost:8000').replace(/\/+$/, '');
 
@@ -75,7 +76,7 @@ export function createAiOrchestrator({
 
 		const group = await Group.findOne({ _id: groupId, orgId })
 			.select('orgId name aiConfiguration promptTemplate')
-			.populate('promptTemplate')
+			.populate(fromParent('promptTemplate'))
 			.lean();
 		const groupName = group?.name || '';
 		const workspacePrompt = group?.promptTemplate?.compiledPrompt || '';

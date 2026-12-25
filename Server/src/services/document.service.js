@@ -14,6 +14,8 @@ import defaultLogger, { assertLogger } from '../utils/logger.js';
 import eventBus from './eventBus.service.js';
 import { getIO } from '../socket/index.js';
 import { SOCKET_EVENTS } from '../utils/socket.utils.js';
+import { fromParent } from '../models/plugins/requireOrgFilter.js';
+import audit from './audit.service.js';
 
 function getId(value) {
 	return value?.toString?.() || value?._id?.toString?.() || value;
@@ -142,7 +144,7 @@ export function createDocumentService({ provider = storageProvider, logger = def
 					version: 1,
 				});
 
-				await document.populate('uploadedBy', 'name username avatar');
+				await document.populate(fromParent('uploadedBy', 'name username avatar'));
 
 				logger.info('Document upload completed', {
 					groupId: groupId.toString(),
@@ -194,7 +196,7 @@ export function createDocumentService({ provider = storageProvider, logger = def
 	async function listDocuments({ orgId, userId, groupId }) {
 		await ensureGroupAccess({ orgId, userId, groupId });
 		const documents = await Document.find({ orgId, group: groupId })
-			.populate('uploadedBy', 'name username avatar')
+			.populate(fromParent('uploadedBy', 'name username avatar'))
 			.sort({ uploadedAt: -1 })
 			.lean();
 		return documents.map((document) => toDocumentDto(document));
@@ -203,7 +205,7 @@ export function createDocumentService({ provider = storageProvider, logger = def
 	async function getDocument({ orgId, userId, documentId }) {
 		const document = await findOrgDocument(orgId, documentId);
 		await ensureGroupAccess({ orgId, userId, groupId: document.group });
-		await document.populate('uploadedBy', 'name username avatar');
+		await document.populate(fromParent('uploadedBy', 'name username avatar'));
 		return toDocumentDto(document);
 	}
 
@@ -218,7 +220,7 @@ export function createDocumentService({ provider = storageProvider, logger = def
 		return { url: signedUrlFor(provider, document.storage, DOWNLOAD_URL_TTL_SECONDS) };
 	}
 
-	async function deleteDocument({ orgId, userId, orgRole, documentId }) {
+	async function deleteDocument({ orgId, userId, orgRole, documentId, ip }) {
 		const document = await findOrgDocument(orgId, documentId);
 
 		// Company admins may delete any document in their company without being a group member.
@@ -268,6 +270,7 @@ export function createDocumentService({ provider = storageProvider, logger = def
 		}
 
 		await Document.deleteOne({ _id: documentId, orgId });
+		audit.record({ orgId, actorId: userId, action: 'document.deleted', targetType: 'document', targetId: documentId, meta: { name: document.name, groupId: document.group.toString() }, ip });
 		const io = getIO();
 		if (io && document.group) {
 			io.to(`group:${document.group}`).emit(SOCKET_EVENTS.DOCUMENT_DELETED, {
@@ -300,7 +303,7 @@ export function createDocumentService({ provider = storageProvider, logger = def
 		await document.save();
 
 		documentProcessor.enqueueDocument(document._id, orgId);
-		await document.populate('uploadedBy', 'name username avatar');
+		await document.populate(fromParent('uploadedBy', 'name username avatar'));
 		return toDocumentDto(document);
 	}
 

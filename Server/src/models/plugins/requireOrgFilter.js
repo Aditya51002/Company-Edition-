@@ -1,23 +1,46 @@
 const GUARDED_OPS = [
-	'find', 'findOne', 'countDocuments',
+	'find', 'findOne', 'countDocuments', 'estimatedDocumentCount', 'distinct',
 	'updateOne', 'updateMany', 'replaceOne',
 	'deleteOne', 'deleteMany',
 	'findOneAndUpdate', 'findOneAndDelete', 'findOneAndReplace',
 ];
+// These read other companies' rows, or write outside the query, from inside a pipeline.
+const BARRED_STAGES = ['$lookup', '$unionWith', '$graphLookup', '$out', '$merge'];
 
-// Mongoose populate runs Model.find({ _id: { $in: ids } }) with ids taken from an already org-scoped parent document.
-function isPopulateLookup(filter) {
-	const keys = Object.keys(filter);
-	return keys.length === 1 && keys[0] === '_id' && filter._id && typeof filter._id === 'object' && Array.isArray(filter._id.$in);
-}
+// A value, $eq or $in. Something like { $ne: null } matches every company.
+const namesCompany = (filter) => filter?.orgId !== undefined && filter.orgId !== null
+	&& Object.keys(filter.orgId).every((key) => !key.startsWith('$') || key === '$eq' || key === '$in');
 
-// Dev/test guard: every query on a tenant model must name orgId. Bypass only with .setOptions({ skipOrgFilter: true }).
+const refuse = (model, operation, detail) => new Error(`Tenant query without orgId: ${model}.${operation}${detail}`);
+
+// For populate: the ids come from a document that was already read with its orgId.
+export const fromParent = (path, select) => ({ path, select, options: { skipOrgFilter: true } });
+
+// Every query on a tenant model must name orgId. The only bypass is skipOrgFilter: true.
 export default function requireOrgFilter(schema) {
-	if (process.env.NODE_ENV === 'production') return;
-	schema.pre(GUARDED_OPS, { query: true, document: false }, function guardOrgFilter() {
+	schema.pre(GUARDED_OPS, { query: true, document: false }, function guardQuery() {
 		if (this.getOptions().skipOrgFilter) return;
 		const filter = this.getFilter() || {};
-		if (Object.hasOwn(filter, 'orgId') || isPopulateLookup(filter)) return;
-		throw new Error(`Tenant query without orgId: ${this.model.modelName}.${this.op}(${JSON.stringify(filter)})`);
+		// Field names only: the values can be personal data and this message is logged.
+		if (!namesCompany(filter)) throw refuse(this.model.modelName, this.op, `(${Object.keys(filter).join(', ')})`);
+	});
+
+	schema.pre('aggregate', function guardAggregate() {
+		if (this.options.skipOrgFilter) return;
+		const stages = this.pipeline();
+		// Searched as text so that a stage nested in $facet is found too.
+		const text = JSON.stringify(stages);
+		const barred = BARRED_STAGES.find((name) => text.includes(`"${name}":`));
+		if (barred) throw new Error(`${barred} is not allowed on tenant data: ${this.model().modelName}.aggregate`);
+		if (!namesCompany(stages[0]?.$match)) throw refuse(this.model().modelName, 'aggregate', ' (the first stage must match orgId)');
+	});
+
+	schema.pre('bulkWrite', function guardBulkWrite(next, operations, options) {
+		if (options?.skipOrgFilter) return next();
+		const unscoped = operations.find((operation) => {
+			const [kind, body] = Object.entries(operation)[0];
+			return !namesCompany(kind === 'insertOne' ? body.document : body.filter);
+		});
+		return next(unscoped ? refuse(this.modelName, 'bulkWrite', `(${Object.keys(unscoped)[0]})`) : undefined);
 	});
 }

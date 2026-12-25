@@ -180,10 +180,14 @@ VITE_SOCKET_URL=http://localhost:5000
 ```
 
 `Server/.env` points the backend to MongoDB, the frontend origin, and the AI
-service:
+service. `JWT_SECRET` signs the login tokens: it must be at least 32 characters
+and not the example value, or the server will not start. Generate one with
+`openssl rand -hex 32`. When `NODE_ENV` is `production`, only the addresses in
+`CLIENT_URL` may call the API (no automatic localhost).
 
 ```dotenv
 MONGODB_URI=<your MongoDB Cloud connection string>
+JWT_SECRET=<at least 32 random characters>
 CLIENT_URL=http://localhost:5173
 AI_SERVICE_URL=http://localhost:8000
 JWT_EXPIRES_IN=12h

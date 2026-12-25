@@ -1,3 +1,4 @@
+import { COMMON_PASSWORDS } from '../constants/commonPasswords.js';
 import { RESERVED_SLUGS, SLUG_PATTERN } from '../constants/reservedSlugs.js';
 import { ValidationError } from '../utils/AppError.js';
 
@@ -14,6 +15,9 @@ function requireString(value, message) {
 export function validatePasswordStrength(password, label = 'Password') {
 	if (typeof password !== 'string' || password.length < MIN_PASSWORD_LENGTH) {
 		throw new ValidationError(`${label} must be at least ${MIN_PASSWORD_LENGTH} characters long`);
+	}
+	if (COMMON_PASSWORDS.has(password.toLowerCase())) {
+		throw new ValidationError(`${label} is too common. Choose one that is harder to guess`);
 	}
 	return password;
 }

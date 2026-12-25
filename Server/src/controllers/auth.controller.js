@@ -20,7 +20,7 @@ const signupCompany = asyncHandler(async (req, res) => {
 });
 
 const login = asyncHandler(async (req, res) => {
-	const result = await loginUser(req.body);
+	const result = await loginUser(req.body, { ip: req.ip });
 	return success(res, {
 		message: 'Login successful',
 		data: { token: result.token, user: toAccountDto(result.user), organization: result.organization },
@@ -35,12 +35,12 @@ const me = asyncHandler(async (req, res) => {
 });
 
 const changePassword = asyncHandler(async (req, res) => {
-	const result = await changeUserPassword({ user: req.user, ...req.body });
+	const result = await changeUserPassword({ user: req.user, ...req.body, ip: req.ip });
 	return success(res, { message: 'Password changed successfully', data: { token: result.token, user: toAccountDto(result.user) } });
 });
 
 const logout = asyncHandler(async (req, res) => {
-	await logoutUser({ user: req.user });
+	await logoutUser({ user: req.user, ip: req.ip });
 	return success(res, { message: 'Logged out successfully', data: {} });
 });
 

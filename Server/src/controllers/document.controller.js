@@ -25,7 +25,7 @@ const reprocess = asyncHandler(async (req, res) => {
 });
 
 const remove = asyncHandler(async (req, res) => {
-	await deleteDocument({ orgId: req.auth.orgId, userId: req.user._id, orgRole: req.auth.orgRole, documentId: req.params.documentId });
+	await deleteDocument({ orgId: req.auth.orgId, userId: req.user._id, orgRole: req.auth.orgRole, documentId: req.params.documentId, ip: req.ip });
 	return success(res, { message: 'Document deleted successfully', data: {} });
 });
 

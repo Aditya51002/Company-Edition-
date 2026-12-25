@@ -26,6 +26,7 @@ const userSchema = new Schema(
 		departmentIds: { type: [Schema.Types.ObjectId], ref: 'Department', default: [] },
 		accountStatus: { type: String, enum: ['active', 'deactivated'], default: 'active' },
 		mustChangePassword: { type: Boolean, default: false },
+		tempPasswordExpiresAt: { type: Date, default: null },
 		tokenVersion: { type: Number, default: 0 },
 		passwordChangedAt: { type: Date, default: null },
 		lastLoginAt: { type: Date, default: null },

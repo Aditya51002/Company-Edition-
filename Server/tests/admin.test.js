@@ -12,6 +12,9 @@ import messageService from '../src/services/message.services.js';
 import { registerChatSocketHandlers } from '../src/socket/chat.socket.js';
 import { SOCKET_EVENTS } from '../src/utils/socket.utils.js';
 
+// The guard refuses a query without a company, so lookups by id alone say so.
+const ANY_COMPANY = { skipOrgFilter: true };
+
 const silentLogger = { info() {}, warn() {}, error() {}, debug() {} };
 const SLUG = 'acme';
 const PASSWORD = 'owner-password-1';
@@ -168,12 +171,12 @@ describe('session revocation', () => {
 		assert.equal(res.status, 200);
 		assert.equal(res.body.data.user.orgRole, 'dept_manager');
 		assert.equal((await request(app).get('/api/v1/auth/me').set(auth(token))).status, 401);
-		assert.equal((await AuditLog.countDocuments({ orgId: (await User.findOne({ _id: id, orgId: { $exists: true } })).orgId, action: 'user.role_changed', targetId: id })), 1);
+		assert.equal((await AuditLog.countDocuments({ orgId: (await User.findOne({ _id: id }).setOptions(ANY_COMPANY)).orgId, action: 'user.role_changed', targetId: id })), 1);
 	});
 
 	test('a deactivated user is refused on socket events', async () => {
 		const { id } = await provision(tokens.org_owner, { loginId: 'socket-user' });
-		const user = await User.findOne({ _id: id, orgId: { $exists: true } });
+		const user = await User.findOne({ _id: id }).setOptions(ANY_COMPANY);
 		const handlers = {};
 		registerChatSocketHandlers({
 			io: { to: () => ({ emit() {} }) },
@@ -214,7 +217,7 @@ describe('temporary passwords', () => {
 describe('groups and deactivation', () => {
 	const createGroup = async (token, name) => (await request(app).post('/api/v1/groups').set(auth(token)).send({ name, visibility: 'org' })).body.data.group.id;
 	const addMember = (token, groupId, userId, role) => request(app).post(`/api/v1/groups/${groupId}/members`).set(auth(token)).send({ userId, role });
-	const ownerOf = async (groupId) => (await GroupMember.findOne({ orgId: { $exists: true }, group: groupId, role: 'owner' })).user.toString();
+	const ownerOf = async (groupId) => (await GroupMember.findOne({ group: groupId, role: 'owner' }).setOptions(ANY_COMPANY)).user.toString();
 
 	test('deactivation hands groups to the earliest group admin, else to the acting admin', async () => {
 		const leaver = await provision(tokens.org_owner, { loginId: 'group-owner' });
@@ -225,7 +228,7 @@ describe('groups and deactivation', () => {
 		assert.equal((await request(app).post(`/api/v1/org/users/${leaver.id}/deactivate`).set(auth(tokens.org_admin))).status, 200);
 		assert.equal(await ownerOf(withAdmin), ids.employee);
 		assert.equal(await ownerOf(lonely), ids.org_admin);
-		assert.equal((await Group.findOne({ _id: lonely, orgId: { $exists: true } })).owner.toString(), ids.org_admin);
+		assert.equal((await Group.findOne({ _id: lonely }).setOptions(ANY_COMPANY)).owner.toString(), ids.org_admin);
 
 		const members = await request(app).get(`/api/v1/groups/${withAdmin}/members`).set(auth(tokens.employee));
 		assert.ok(members.body.data.members.some((m) => m.user.name === 'group-owner (deactivated)'));
@@ -244,7 +247,7 @@ describe('groups and deactivation', () => {
 		assert.equal((await removeAs(helperToken, ids.employee)).status, 409, 'nobody removes the owner');
 		assert.equal((await removeAs(helperToken, ids.org_owner)).status, 204);
 		assert.equal((await removeAs(tokens.org_admin, ids.dept_manager)).status, 204, 'company admins need no membership');
-		assert.equal(await GroupMember.exists({ orgId: { $exists: true }, group: groupId, user: ids.dept_manager }), null);
+		assert.equal(await GroupMember.exists({ group: groupId, user: ids.dept_manager }).setOptions(ANY_COMPANY), null);
 
 		const transferToOutsider = await request(app).post(`/api/v1/groups/${groupId}/transfer-ownership`).set(auth(tokens.employee)).send({ userId: ids.org_admin });
 		assert.equal(transferToOutsider.status, 400);
@@ -272,7 +275,7 @@ test('ownership transfer swaps owner and admin and ends both sessions', async ()
 
 // Last, so it covers every temporary password issued and every log line written by this file.
 test('no temporary password ever reaches the audit log or the logger', async () => {
-	const auditDump = JSON.stringify(await AuditLog.find({ orgId: { $exists: true } }).lean());
+	const auditDump = JSON.stringify(await AuditLog.find({ }).setOptions(ANY_COMPANY).lean());
 	const logDump = consoleLines.join('\n');
 	assert.ok(issuedPasswords.length > 5);
 	assert.ok(consoleLines.length > 0, 'the console spy must have captured log output');
