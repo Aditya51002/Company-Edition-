@@ -1,5 +1,6 @@
 import mongoose from 'mongoose';
 import requireOrgFilter from './plugins/requireOrgFilter.js';
+import { isValidEmail } from '../validators/auth.validator.js';
 
 const { Schema } = mongoose;
 
@@ -43,7 +44,7 @@ const userSchema = new Schema(
 			type: String,
 			trim: true,
 			lowercase: true,
-			match: [/^\S+@\S+\.\S+$/, 'Please provide a valid email address'],
+			validate: [(value) => !value || isValidEmail(value), 'Please provide a valid email address'],
 		},
 		// `passwordHash` remains the persisted name used by the existing auth service.
 		// The alias exposes the requested `password` model field without serializing it.

@@ -31,6 +31,12 @@ export function computeFingerprint(aiConfig = {}) {
 
 // shortcut: in-process prompt cache, single instance only; move to Redis before scaling out
 const promptMemoryCache = new Map();
+const MAX_CACHED_PROMPTS = 500;
+
+function cachePrompt(key, template) {
+	if (promptMemoryCache.size >= MAX_CACHED_PROMPTS) promptMemoryCache.delete(promptMemoryCache.keys().next().value);
+	promptMemoryCache.set(key, template);
+}
 
 // Templates are per company: identical configurations in two companies never share a template.
 export async function getOrCreateWorkspacePrompt(orgId, aiConfig = {}, logger = defaultLogger) {
@@ -46,7 +52,7 @@ export async function getOrCreateWorkspacePrompt(orgId, aiConfig = {}, logger = 
 	if (existingTemplate) {
 		existingTemplate.usageCount += 1;
 		void existingTemplate.save().catch(() => {});
-		promptMemoryCache.set(cacheKey, existingTemplate);
+		cachePrompt(cacheKey, existingTemplate);
 		return existingTemplate;
 	}
 
@@ -98,7 +104,7 @@ export async function getOrCreateWorkspacePrompt(orgId, aiConfig = {}, logger = 
 		newTemplate = await PromptTemplate.findOne({ orgId, fingerprint });
 	}
 
-	promptMemoryCache.set(cacheKey, newTemplate);
+	cachePrompt(cacheKey, newTemplate);
 	return newTemplate;
 }
 

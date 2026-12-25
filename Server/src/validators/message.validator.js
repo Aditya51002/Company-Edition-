@@ -3,7 +3,15 @@ import { MAX_PAGE_SIZE } from '../constants/pagination.js';
 import { ValidationError } from '../utils/AppError.js';
 import { validateSocketObjectId } from './socket.validator.js';
 
-export function validateMessageInput({ message = '', type = 'text', attachments = [] }, allowedTypes = USER_MESSAGE_TYPE_VALUES) {
+export const MAX_MENTIONS = 50;
+export const MAX_ATTACHMENTS = 10;
+export const MAX_ATTACHMENT_URL_LENGTH = 2048;
+
+function isHttpsUrl(url) {
+	return typeof url === 'string' && url.length <= MAX_ATTACHMENT_URL_LENGTH && /^https:\/\//i.test(url) && URL.canParse(url);
+}
+
+export function validateMessageInput({ message = '', type = 'text', attachments = [], mentions = [], replyTo }, allowedTypes = USER_MESSAGE_TYPE_VALUES) {
 	if (!allowedTypes.includes(type)) throw new ValidationError('Unsupported message type');
 	if (typeof message !== 'string' || message.length > MAX_MESSAGE_LENGTH) {
 		throw new ValidationError(`Message must not exceed ${MAX_MESSAGE_LENGTH} characters`);
@@ -12,6 +20,14 @@ export function validateMessageInput({ message = '', type = 'text', attachments 
 		throw new ValidationError('Message content cannot be empty');
 	}
 	if (!Array.isArray(attachments)) throw new ValidationError('Attachments must be an array');
+	if (attachments.length > MAX_ATTACHMENTS) throw new ValidationError(`A message can have at most ${MAX_ATTACHMENTS} attachments`);
+	if (!attachments.every((attachment) => isHttpsUrl(attachment?.url))) {
+		throw new ValidationError(`Attachment URLs must use https and be at most ${MAX_ATTACHMENT_URL_LENGTH} characters`);
+	}
+	if (!Array.isArray(mentions)) throw new ValidationError('Mentions must be an array');
+	if (mentions.length > MAX_MENTIONS) throw new ValidationError(`A message can mention at most ${MAX_MENTIONS} people`);
+	mentions.forEach((mention) => validateSocketObjectId(mention?.user, 'Mentioned user ID'));
+	if (replyTo !== undefined && replyTo !== null) validateSocketObjectId(replyTo, 'Reply target ID');
 }
 
 // Route-level shape check only: the type is checked by the service after membership, so non-members can't probe it.

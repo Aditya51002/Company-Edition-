@@ -20,6 +20,15 @@ export function createMessageService({ indexer, logger = defaultLogger } = {}) {
 		if (!membership) throw new AuthorizationError('You are not an active member of this group');
 	}
 
+	// Anyone who is not an active member of this group is dropped silently, so a sender learns nothing about them.
+	async function groupMentions(orgId, groupId, mentions) {
+		if (!mentions.length) return [];
+		const ids = [...new Set(mentions.map((mention) => mention.user.toLowerCase()))];
+		const members = await GroupMember.find({ orgId, group: groupId, user: { $in: ids }, banned: false }).select('user').lean();
+		const active = await User.find({ orgId, _id: { $in: members.map((member) => member.user) }, accountStatus: 'active' }).select('_id').lean();
+		return active.map((user) => ({ user: user._id }));
+	}
+
 	async function persistMessage({ orgId, groupId, senderId = null, message = '', type, attachments = [], replyTo, mentions = [], aiMetadata }) {
 		if (replyTo) {
 			const parent = await Message.exists({ _id: replyTo, orgId, group: groupId, deleted: false });
@@ -37,8 +46,8 @@ export function createMessageService({ indexer, logger = defaultLogger } = {}) {
 	// Client-facing: always membership-checked, never carries aiMetadata.
 	async function createUserMessage({ orgId, groupId, senderId, message = '', type = 'text', attachments = [], replyTo, mentions = [] }) {
 		await requireMembership(orgId, groupId, senderId);
-		validateMessageInput({ message, type, attachments });
-		const savedMessage = await persistMessage({ orgId, groupId, senderId, message, type, attachments, replyTo, mentions });
+		validateMessageInput({ message, type, attachments, mentions, replyTo });
+		const savedMessage = await persistMessage({ orgId, groupId, senderId, message, type, attachments, replyTo, mentions: await groupMentions(orgId, groupId, mentions) });
 		const sender = await User.findOne({ _id: senderId, orgId }).select('name username').lean();
 		const payload = { orgId: orgId.toString(), groupId: groupId.toString(), senderId: senderId.toString(), senderName: sender?.name || sender?.username, messageId: savedMessage._id.toString() };
 		eventBus.publish('MESSAGE_SENT', payload);

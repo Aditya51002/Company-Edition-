@@ -240,6 +240,7 @@ export default function AIConfigStep({ value, onChange, disabled = false, defaul
             </label>
             <textarea
               rows={2}
+              maxLength={2000}
               className="brutal-input w-full text-xs resize-none"
               placeholder="e.g. Focus on scalable microservices backend architecture & interview preparation."
               value={config.additionalInstructions || ''}
