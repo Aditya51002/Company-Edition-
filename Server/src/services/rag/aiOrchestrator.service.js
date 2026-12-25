@@ -1,0 +1,262 @@
+import messageService from '../message.services.js';
+import Group from '../../models/Group.js';
+import { toMessageDto } from '../../mappers/message.mapper.js';
+import { DependencyError, ValidationError, WorkspacePolicyViolation } from '../../utils/AppError.js';
+import defaultLogger, { assertLogger } from '../../utils/logger.js';
+import { AI_CONFIG } from '../../config/ai.config.js';
+import { getIO } from '../../socket/index.js';
+import eventBus from '../eventBus.service.js';
+import capabilityDetector from '../ai/capabilityDetector.service.js';
+import workspacePolicyEngine from '../ai/workspacePolicyEngine.service.js';
+import responsePolicy from '../ai/responsePolicy.service.js';
+import { isCapabilityEnabledInConfig } from '../ai/workspacePolicyEngine.service.js';
+
+const AI_SERVICE_URL = (process.env.AI_SERVICE_URL || 'http://localhost:8000').replace(/\/+$/, '');
+
+async function parseSseStream(response, onEvent) {
+	const reader = response.body.getReader();
+	const decoder = new TextDecoder();
+	let buffer = '';
+	let finalData = null;
+
+	while (true) {
+		const { done, value } = await reader.read();
+		if (done) break;
+		buffer += decoder.decode(value, { stream: true });
+
+		const frames = buffer.split('\n\n');
+		buffer = frames.pop() || '';
+
+		for (const frame of frames) {
+			let eventName = 'message';
+			let dataStr = '';
+			for (const line of frame.split('\n')) {
+				if (line.startsWith('event:')) eventName = line.slice(6).trim();
+				else if (line.startsWith('data:')) dataStr += line.slice(5).trim();
+			}
+			if (!dataStr) continue;
+			const payload = JSON.parse(dataStr);
+
+			if (eventName === 'thinking') onEvent('ai:thinking', payload);
+			else if (eventName === 'delta') onEvent('ai:delta', payload);
+			else if (eventName === 'complete') finalData = payload;
+			else if (eventName === 'error') throw new DependencyError(payload.message || 'AI streaming failed');
+		}
+	}
+
+	if (!finalData) throw new DependencyError('AI stream ended without completion payload');
+	return finalData;
+}
+
+export function createAiOrchestrator({
+	messages = messageService,
+	detector = capabilityDetector,
+	policyEngine = workspacePolicyEngine,
+	responsePolicyScanner = responsePolicy,
+	logger = defaultLogger,
+} = {}) {
+	assertLogger(logger);
+
+	async function ask({ orgId, groupId, question, userId, stream = false, requestId, onEvent } = {}) {
+		const startTime = Date.now();
+
+		function emitEvent(event, data) {
+			if (typeof onEvent === 'function') {
+				try {
+					onEvent({ event, data });
+				} catch (err) {
+					logger.error('Error in AI orchestrator event listener', { error: err });
+				}
+			}
+		}
+
+		if (!groupId) throw new ValidationError('Group ID is required');
+		if (!question || typeof question !== 'string' || !question.trim()) {
+			throw new ValidationError('Question content is required');
+		}
+		if (!userId) throw new ValidationError('Authenticated user ID is required');
+		if (!orgId) throw new ValidationError('Company context is required');
+
+		await messages.requireMembership(orgId, groupId, userId);
+
+		const group = await Group.findOne({ _id: groupId, orgId })
+			.select('orgId name aiConfiguration promptTemplate')
+			.populate('promptTemplate')
+			.lean();
+		const groupName = group?.name || '';
+		const workspacePrompt = group?.promptTemplate?.compiledPrompt || '';
+
+		// Backend capability & workspace policy check before calling Python RAG service
+		const intentResult = detector.detectIntent(question.trim());
+		const authResult = policyEngine.authorizeRequest({
+			userId,
+			groupId,
+			question: question.trim(),
+			detectedResult: intentResult,
+			aiConfiguration: group?.aiConfiguration,
+			requestId,
+		});
+
+		if (!authResult.allowed) {
+			const policyViolationErr = new WorkspacePolicyViolation({
+				requiredCapability: authResult.missingCapability,
+				enabledCapabilities: authResult.enabledCapabilities,
+				blockedCapabilities: authResult.blockedCapabilities,
+				risk: authResult.risk,
+				message: authResult.message,
+			});
+
+			emitEvent('ai:error', {
+				code: 'CAPABILITY_DENIED',
+				message: policyViolationErr.message,
+				requiredCapability: authResult.missingCapability,
+				enabledCapabilities: authResult.enabledCapabilities,
+				blockedCapabilities: authResult.blockedCapabilities,
+				risk: authResult.risk,
+			});
+
+			throw policyViolationErr;
+		}
+
+		// Built only from server config + the group's policy result; nothing here comes from the client.
+		const aiOptions = {
+			model: AI_CONFIG.model,
+			temperature: AI_CONFIG.temperature,
+			maxTokens: authResult.maxTokens || AI_CONFIG.maxTokens,
+			similarityThreshold: AI_CONFIG.retrieval.similarityThreshold,
+			candidateLimit: AI_CONFIG.retrieval.candidateLimit,
+			contextChunkLimit: AI_CONFIG.retrieval.contextChunkLimit,
+		};
+
+		try {
+			const recentLimit = Math.min(AI_CONFIG.retrieval.recentMessagesLimit, 50);
+			const recentMessages = await messages.getRecentConversation({ orgId, groupId, limit: recentLimit });
+
+			const payload = {
+				orgId: group.orgId.toString(),
+				groupId: groupId.toString(),
+				question: question.trim(),
+				groupName,
+				workspacePrompt,
+				recentMessages: recentMessages.map((m) => ({
+					senderName: m.sender?.name || m.sender?.username || (m.type === 'ai' ? 'Collix AI' : 'User'),
+					type: m.type,
+					message: m.message || '',
+				})),
+				// Streamed deltas would reach clients before validateResponse runs, so only stream when code output is allowed.
+				stream: Boolean(stream) && isCapabilityEnabledInConfig(group?.aiConfiguration, 'CODE_REVIEW'),
+				options: aiOptions,
+			};
+
+			const resp = await fetch(`${AI_SERVICE_URL}/ask`, {
+				method: 'POST',
+				headers: {
+					'Content-Type': 'application/json',
+					'X-AI-Service-Token': process.env.AI_SERVICE_TOKEN || '',
+				},
+				body: JSON.stringify(payload),
+				signal: AbortSignal.timeout(AI_CONFIG.timeoutMs),
+			});
+
+			if (!resp.ok) {
+				const errText = await resp.text();
+				throw new DependencyError(`AI service error (${resp.status}): ${errText}`);
+			}
+
+			const aiResult = payload.stream
+				? await parseSseStream(resp, (ev, data) => emitEvent(ev, { ...data, groupId }))
+				: await resp.json();
+
+			let answerText = aiResult.answer || '';
+			const responseCheck = responsePolicyScanner.validateResponse({
+				responseText: answerText,
+				aiConfiguration: group?.aiConfiguration,
+			});
+			if (responseCheck.violatesPolicy) {
+				answerText = responseCheck.sanitizedResponse;
+			}
+
+			const processingTime = Date.now() - startTime;
+			const confidence = aiResult.confidence || { level: 'LOW', score: 0 };
+			const sources = aiResult.sources || [];
+			const trimmed = Boolean(aiResult.contextTrimmed) || (aiResult.retryAttempts || 0) > 0;
+
+			const aiMetadata = {
+				provider: aiResult.provider || 'groq',
+				model: aiResult.model || aiOptions.model,
+				displayName: AI_CONFIG.identity.displayName,
+				promptVersion: aiResult.promptVersion || AI_CONFIG.promptVersion,
+				confidence,
+				citations: sources,
+				sources,
+				ai: true,
+				processingTime,
+				retryAttempts: aiResult.retryAttempts || 0,
+				contextTrimmed: trimmed,
+				trimmedNote: trimmed
+					? 'For this response, recent conversation and top document excerpts were prioritized to stay within context limits.'
+					: null,
+				usage: aiResult.usage || {},
+			};
+
+			const savedMessage = await messages.createSystemMessage({
+				orgId,
+				groupId,
+				message: answerText,
+				type: 'ai',
+				aiMetadata,
+			});
+
+			const messageDto = toMessageDto(savedMessage, {
+				author: {
+					id: 'collix_ai',
+					_id: 'collix_ai',
+					name: 'Collix AI',
+					username: 'collix_ai',
+					type: 'ai',
+					presence: 'online',
+				},
+			});
+
+			const io = getIO();
+			if (io) io.to(`group:${groupId}`).emit('new-message', messageDto);
+
+			eventBus.publish('AI_RESPONSE_READY', {
+				orgId: orgId.toString(),
+				groupId: groupId.toString(),
+				askedBy: userId,
+				messageId: savedMessage._id.toString(),
+			});
+			emitEvent('new-message', messageDto);
+			emitEvent('ai:complete', {
+				message: messageDto,
+				answer: answerText,
+				confidence,
+				sources,
+				aiMetadata,
+				groupId,
+			});
+
+			return {
+				message: messageDto,
+				answer: answerText,
+				confidence,
+				sources,
+				aiMetadata,
+			};
+		} catch (err) {
+			logger.error('Error during AI orchestration processing:', { error: err, groupId, userId });
+			emitEvent('ai:error', {
+				error: { code: err.code || 'AI_ORCHESTRATION_ERROR', message: err.message },
+				message: err.message,
+				groupId,
+			});
+			throw err;
+		}
+	}
+
+	return { ask };
+}
+
+const aiOrchestrator = createAiOrchestrator();
+export default aiOrchestrator;

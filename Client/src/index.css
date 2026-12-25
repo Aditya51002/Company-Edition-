@@ -1,0 +1,104 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    color: #ffffff;
+    background-color: #090a0f;
+    font-family: 'Geist Variable', sans-serif;
+    font-synthesis: none;
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  * {
+    @apply box-border;
+    scrollbar-width: thin;
+    scrollbar-color: transparent #000000;
+    -ms-overflow-style: none;
+  }
+
+  *:hover {
+    scrollbar-color: #2563eb #000000;
+  }
+
+  html {
+    @apply h-screen overflow-hidden bg-background;
+  }
+
+  body {
+    @apply m-0 h-screen overflow-hidden bg-background text-primaryText;
+  }
+
+  #root {
+    @apply h-screen overflow-hidden;
+  }
+
+  a {
+    @apply text-inherit no-underline;
+  }
+
+  button,
+  input,
+  textarea {
+    font: inherit;
+  }
+
+  ::selection {
+    @apply bg-groupBlue text-primaryText;
+  }
+
+  *::-webkit-scrollbar {
+    width: 4px;
+    height: 4px;
+  }
+
+  *::-webkit-scrollbar-track {
+    background: #000000;
+  }
+
+  *::-webkit-scrollbar-thumb {
+    background: transparent;
+    border-radius: 0;
+  }
+
+  *:hover::-webkit-scrollbar-thumb {
+    background: #2563eb;
+  }
+}
+
+@layer components {
+  .brutal-panel {
+    @apply rounded-md border-2 border-border bg-surface p-3.5 shadow-panel;
+  }
+
+  .brutal-button {
+    @apply inline-flex items-center justify-center gap-2 rounded-md border-2 border-border bg-background px-3 py-2.5 text-sm font-bold uppercase tracking-[0.22em] text-primaryText shadow-brutal transition-transform duration-175 ease-out active:translate-x-[2px] active:translate-y-[2px] active:shadow-[1px_1px_0px_0px_#fff];
+  }
+
+  .brutal-input {
+    @apply w-full rounded-md border-2 border-border bg-background px-3 py-2.5 text-sm text-primaryText outline-none placeholder:text-secondaryText focus:border-groupBlue;
+  }
+
+  .section-label {
+    @apply text-xs font-bold uppercase tracking-[0.28em] text-secondaryText;
+  }
+
+  .dashboard-shell {
+    @apply rounded-md border-2 border-border bg-[#0b0e14] shadow-panel;
+  }
+
+  .noise-panel {
+    background-color: #0b0e14;
+  }
+
+  .accent-blue {
+    box-shadow: 4px 4px 0 0 #3b82f6;
+  }
+
+  .accent-purple {
+    box-shadow: 4px 4px 0 0 #8b5cf6;
+  }
+}

@@ -1,0 +1,111 @@
+import { toMessageDto } from '../mappers/message.mapper.js';
+import { toRealtimeUserDto } from '../mappers/user.mapper.js';
+import defaultLogger, { assertLogger } from '../utils/logger.js';
+import { registerSocketHandler, SOCKET_EVENTS } from '../utils/socket.utils.js';
+import { validateAiClientOptions, validateAiQuestion } from '../validators/ai.validator.js';
+import { assertAccountActive } from '../services/accountStatus.service.js';
+import { validateSocketObjectId } from '../validators/socket.validator.js';
+import aiOrchestrator from '../services/rag/aiOrchestrator.service.js';
+
+export function registerChatSocketHandlers({
+	io,
+	socket,
+	groupService,
+	messageService,
+	presenceService,
+	aiOrchestratorService = aiOrchestrator,
+	rateLimitGuard,
+	logger = defaultLogger,
+}) {
+	assertLogger(logger);
+	const userId = socket.user._id;
+	// Company always comes from the authenticated socket, never from the payload.
+	const orgId = socket.user.orgId;
+	const groupRoom = (groupId) => `group:${groupId}`;
+	const register = (event, handler) => registerSocketHandler(socket, event, handler, {
+		logger,
+		beforeHandle: rateLimitGuard
+			? (payload) => rateLimitGuard({ event, socket, payload })
+			: undefined,
+	});
+
+	register(SOCKET_EVENTS.GROUP_JOIN, async ({ groupId }) => {
+		const roomId = validateSocketObjectId(groupId, 'Group ID');
+		await assertAccountActive(orgId, userId);
+		const membership = await groupService.verifyMemberAccess({ orgId, groupId: roomId, userId });
+		await socket.join(groupRoom(roomId));
+		return { groupId: roomId, role: membership.role };
+	});
+
+	register(SOCKET_EVENTS.GROUP_LEAVE, async ({ groupId }) => {
+		const roomId = validateSocketObjectId(groupId, 'Group ID');
+		await socket.leave(groupRoom(roomId));
+		return { groupId: roomId };
+	});
+
+	register(SOCKET_EVENTS.MESSAGE_SEND, async ({ groupId, message, type, attachments, replyTo, mentions }) => {
+		const roomId = validateSocketObjectId(groupId, 'Group ID');
+		await assertAccountActive(orgId, userId);
+		const savedMessage = await messageService.createUserMessage({ orgId, groupId: roomId, senderId: userId, message, type, attachments, replyTo, mentions });
+		const payload = toMessageDto(savedMessage, { author: socket.user });
+		io.to(groupRoom(roomId)).emit(SOCKET_EVENTS.MESSAGE_NEW, payload);
+		return { message: payload };
+	});
+
+	register(SOCKET_EVENTS.MESSAGE_READ, async ({ groupId, messageId }) => {
+		const roomId = validateSocketObjectId(groupId, 'Group ID');
+		const normalizedMessageId = validateSocketObjectId(messageId, 'Message ID');
+		const message = await messageService.markMessageRead({ orgId, groupId: roomId, messageId: normalizedMessageId, userId });
+		const payload = { messageId: message._id.toString(), readBy: [toRealtimeUserDto(socket.user)] };
+		io.to(groupRoom(roomId)).emit(SOCKET_EVENTS.MESSAGE_READ, payload);
+		return payload;
+	});
+
+	register(SOCKET_EVENTS.AI_ASK, async ({ groupId, question, stream = true, requestId }) => {
+		const roomId = validateSocketObjectId(groupId, 'Group ID');
+		validateAiQuestion(question);
+		validateAiClientOptions({ stream, requestId });
+		await groupService.verifyMemberAccess({ orgId, groupId: roomId, userId });
+		const room = groupRoom(roomId);
+
+		void Promise.resolve(
+			aiOrchestratorService.ask({
+				orgId,
+				groupId: roomId,
+				question,
+				userId,
+				stream,
+				requestId,
+				onEvent: ({ event, data }) => {
+					if (event === SOCKET_EVENTS.AI_THINKING || event === 'ai:thinking') {
+						io.to(room).emit(SOCKET_EVENTS.AI_THINKING, data);
+					} else if (event === SOCKET_EVENTS.AI_DELTA || event === 'ai:delta') {
+						io.to(room).emit(SOCKET_EVENTS.AI_DELTA, data);
+					} else if (event === SOCKET_EVENTS.AI_COMPLETE || event === 'ai:complete') {
+						io.to(room).emit(SOCKET_EVENTS.AI_COMPLETE, data);
+					} else if (event === SOCKET_EVENTS.AI_ERROR || event === 'ai:error') {
+						io.to(room).emit(SOCKET_EVENTS.AI_ERROR, data);
+					}
+				},
+			})
+		).catch((error) => {
+			logger.error('Async AI ask failed in socket handler', { error, groupId: roomId, userId });
+		});
+
+		return { status: 'accepted', groupId: roomId };
+	});
+
+	for (const [event, isTyping] of [[SOCKET_EVENTS.TYPING_START, true], [SOCKET_EVENTS.TYPING_STOP, false]]) {
+		register(event, async ({ groupId }) => {
+			const roomId = validateSocketObjectId(groupId, 'Group ID');
+			await groupService.verifyMemberAccess({ orgId, groupId: roomId, userId });
+			const payload = { groupId: roomId, users: isTyping ? [toRealtimeUserDto(socket.user)] : [] };
+			socket.to(groupRoom(roomId)).emit(SOCKET_EVENTS.TYPING, payload);
+			return payload;
+		});
+	}
+
+	register(SOCKET_EVENTS.PRESENCE_UPDATE, async () => {
+		return presenceService.getPresence({ orgId, userId });
+	});
+}

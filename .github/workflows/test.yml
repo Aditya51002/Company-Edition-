@@ -1,0 +1,47 @@
+name: Test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test client and server
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            Client/package-lock.json
+            Server/package-lock.json
+
+      - name: Install client dependencies
+        working-directory: Client
+        run: npm ci
+
+      - name: Lint client
+        working-directory: Client
+        run: npm run lint
+
+      - name: Run client tests
+        working-directory: Client
+        run: npm test
+
+      - name: Install server dependencies
+        working-directory: Server
+        run: npm ci
+
+      - name: Run server tests
+        working-directory: Server
+        run: npm test
