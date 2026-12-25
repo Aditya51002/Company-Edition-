@@ -1,6 +1,6 @@
 import { ipKeyGenerator, rateLimit } from 'express-rate-limit';
 import { LIMITS } from '../config/limits.js';
-import { limitGroupCreation, limitMessages, limitUploads, retryMessage } from '../services/rateLimit.service.js';
+import { limitAiSettings, limitGroupCreation, limitMessages, limitUploads, retryMessage } from '../services/rateLimit.service.js';
 import asyncHandler from '../utils/asyncHandler.js';
 
 const FIFTEEN_MINUTES = 15 * 60 * 1000;
@@ -39,3 +39,4 @@ const perUser = (take) => asyncHandler(async (req, res, next) => {
 export const messageLimiter = perUser(limitMessages);
 export const uploadLimiter = perUser(limitUploads);
 export const groupCreationLimiter = perUser(limitGroupCreation);
+export const aiSettingsLimiter = perUser(limitAiSettings);

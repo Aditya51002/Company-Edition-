@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import authenticate from '../middleware/auth.middleware.js';
 import { validate } from '../middleware/validate.middleware.js';
-import { groupCreationLimiter } from '../middleware/rateLimit.middleware.js';
+import { aiSettingsLimiter, groupCreationLimiter } from '../middleware/rateLimit.middleware.js';
 import { addMember, archive, browse, configureAI, create, getAIConfig, getById, join, leave, list, listMembers, removeMember, transferOwnership } from '../controllers/group.controller.js';
 import { validateAddMemberInput, validateGroupMemberParams, validateGroupParams, validateNewGroup, validateUserIdBody } from '../validators/group.validator.js';
 import { validatePagination } from '../validators/message.validator.js';
@@ -87,8 +87,8 @@ router.get('/groups/:groupId/ai/configuration', authenticate, validate({ params:
  * PATCH /api/v1/groups/:groupId/ai/configuration
  * Update or regenerate workspace AI configuration.
  */
-router.post('/groups/:groupId/ai/configure', authenticate, validate({ params: validateGroupParams }), configureAI);
-router.patch('/groups/:groupId/ai/configuration', authenticate, validate({ params: validateGroupParams }), configureAI);
-router.post('/groups/:groupId/ai/regenerate', authenticate, validate({ params: validateGroupParams }), configureAI);
+router.post('/groups/:groupId/ai/configure', authenticate, aiSettingsLimiter, validate({ params: validateGroupParams }), configureAI);
+router.patch('/groups/:groupId/ai/configuration', authenticate, aiSettingsLimiter, validate({ params: validateGroupParams }), configureAI);
+router.post('/groups/:groupId/ai/regenerate', authenticate, aiSettingsLimiter, validate({ params: validateGroupParams }), configureAI);
 
 export default router;

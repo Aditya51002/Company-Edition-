@@ -10,8 +10,12 @@
 - One counter per action. The AI limit sits in the orchestrator, which every question passes through.
 - Counters in memory, using the store that ships with express-rate-limit.
 - Login counts only failures: a strict limit per account and address, and a higher one per account.
-- The limit on questions running at once (25) is above two per-user windows (10 each), so one person cannot fill it.
+- Questions running at once are capped per user (2), per company (10) and for the server (25), so one company cannot take every place.
+- Each user also has 100 questions per 24 hours, counted from the first one. It is checked last, so a question refused by another limit does not use it up.
+- Saving AI settings is limited to 20 an hour per user.
+- An invalid limit variable stops the server at startup. Unset or empty means the default.
+- All logins per address are limited to 50 per 15 minutes, above the 10 failures allowed per account and address.
 
-**Trade-off.** Counters reset on restart and are not shared between servers.
+**Trade-off.** Counters, including the daily one, reset on restart and are not shared between servers. Three companies at their running cap can still fill the server.
 
 **Revisit when** a second server instance is added (move counters to a shared store).

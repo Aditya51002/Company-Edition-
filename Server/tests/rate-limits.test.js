@@ -3,7 +3,11 @@ Object.assign(process.env, {
 	RATE_LIMITS_IN_TEST: 'true',
 	AI_USER_LIMIT_PER_MINUTE: '3',
 	AI_COMPANY_LIMIT_PER_MINUTE: '5',
-	AI_MAX_CONCURRENT: '2',
+	AI_USER_LIMIT_PER_DAY: '4',
+	AI_MAX_CONCURRENT: '5',
+	AI_MAX_CONCURRENT_PER_COMPANY: '3',
+	AI_MAX_CONCURRENT_PER_USER: '2',
+	AI_SETTINGS_LIMIT_PER_HOUR: '2',
 	MESSAGE_LIMIT_PER_MINUTE: '4',
 	UPLOAD_LIMIT_PER_HOUR: '2',
 	GROUP_CREATE_LIMIT_PER_HOUR: '3',
@@ -13,6 +17,8 @@ Object.assign(process.env, {
 
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import request from 'supertest';
 import jwt from 'jsonwebtoken';
 
@@ -81,7 +87,7 @@ const asked = () => aiCalls.filter((call) => call.path === '/ask').length;
 
 function assertLimited(res) {
 	assert.equal(res.status, 429, JSON.stringify(res.body));
-	assert.match(res.body.message, /try again in \d+ (second|minute)/i);
+	assert.match(res.body.message, /try again in \d+ (second|minute|hour)/i);
 }
 
 before(async () => {
@@ -89,6 +95,7 @@ before(async () => {
 	C.ai = await seedCompany('rate-ai');
 	C.busy = await seedCompany('rate-busy');
 	C.other = await seedCompany('rate-other');
+	C.daily = await seedCompany('rate-daily');
 });
 after(stopTestEnv);
 
@@ -114,26 +121,77 @@ test('AI questions are limited per user across HTTP and socket, and per company'
 	assert.equal((await ask(await member(C.other))).status, 200);
 });
 
-test('only a set number of AI questions run at once', { timeout: 20_000 }, async () => {
-	const [first, second, third] = [await member(C.busy), await member(C.busy), await member(C.busy)];
+test('AI questions running at once are capped per user, per company and for the server', { timeout: 30_000 }, async () => {
+	const { aiRunningCounts } = await import('../src/services/rateLimit.service.js');
+	const [a1, a2, a3] = [await member(C.busy), await member(C.busy), await member(C.busy)];
+	const [b1, b2, b3] = [await member(C.other), await member(C.other), await member(C.other)];
 	const fetchStub = globalThis.fetch;
 	const waiting = [];
+	const running = [];
 	globalThis.fetch = (url, init) => (String(url).endsWith('/ask')
 		? new Promise((resolve) => waiting.push(() => resolve(fetchStub(url, init))))
 		: fetchStub(url, init));
+	// Starts a question and waits until it has reached the ai-service.
+	const start = async (who) => {
+		const started = waiting.length + 1;
+		running.push(ask(who).then((res) => res));
+		for (let i = 0; i < 25 && waiting.length < started; i += 1) await settle();
+		assert.equal(waiting.length, started, 'the question was not let through');
+	};
+	const refused = async (who, pattern) => {
+		const res = await ask(who).timeout(3000).catch(() => ({ status: 'still waiting', body: {} }));
+		assert.equal(res.status, 429, JSON.stringify(res.body));
+		assert.match(res.body.message, pattern);
+	};
 	try {
-		const running = [ask(first).then((r) => r), ask(second).then((r) => r)];
-		while (waiting.length < 2) await settle();
-		const refused = await ask(third).timeout(3000).catch(() => ({ status: 'still waiting', body: {} }));
-		assert.equal(refused.status, 429, JSON.stringify(refused.body));
-		assert.match(refused.body.message, /busy/i);
+		await start(a1);
+		await start(a1);
+		await refused(a1, /you already have/i);
+		await start(a2);
+		await refused(a3, /your company/i);
+		// Company A at its cap does not stop company B.
+		await start(b1);
+		await start(b2);
+		await refused(b3, /busy/i);
 		waiting.forEach((release) => release());
 		for (const res of await Promise.all(running)) assert.equal(res.status, 200);
 	} finally {
 		globalThis.fetch = fetchStub;
 		waiting.forEach((release) => release());
 	}
-	assert.equal((await ask(third)).status, 200, 'a finished question frees its place');
+	assert.deepEqual(aiRunningCounts(), { total: 0, users: 0, companies: 0 });
+	assert.equal((await ask(a3)).status, 200, 'a finished question frees its place');
+});
+
+test('the daily AI limit is not used up by refused questions', async () => {
+	const [first, second, third] = [await member(C.daily), await member(C.daily), await member(C.daily)];
+	const realNow = Date.now;
+	try {
+		for (let i = 0; i < 3; i += 1) assert.equal((await ask(first)).status, 200);
+		for (let i = 0; i < 3; i += 1) assertLimited(await ask(first)); // per-minute limit
+		Date.now = () => realNow() + 61_000; // a new minute, the same day
+		assert.equal((await ask(first)).status, 200, 'refusals did not count towards the 4 a day');
+		// Refused by the daily limit: this must not use up the company's 5 a minute either.
+		for (let i = 0; i < 2; i += 1) {
+			const res = await ask(first);
+			assertLimited(res);
+			assert.match(res.body.message, /today.*in \d+ hours/i);
+		}
+		for (const who of [second, second, third, third]) assert.equal((await ask(who)).status, 200);
+	} finally {
+		Date.now = realNow;
+	}
+});
+
+test('saving AI settings is limited per user across all three routes', async () => {
+	const url = (company, path) => `/api/v1/groups/${company.groupId}/ai/${path}`;
+	const body = { aiConfiguration: { workspaceDomain: 'general', persona: 'teacher' } };
+	assert.equal((await request(app).post(url(C.ai, 'configure')).set(auth(C.ai)).send(body)).status, 200);
+	assert.equal((await request(app).patch(url(C.ai, 'configuration')).set(auth(C.ai)).send(body)).status, 200);
+	for (const path of ['configure', 'regenerate']) assertLimited(await request(app).post(url(C.ai, path)).set(auth(C.ai)).send(body));
+	assertLimited(await request(app).patch(url(C.ai, 'configuration')).set(auth(C.ai)).send(body));
+	assert.equal((await request(app).get(url(C.ai, 'configuration')).set(auth(C.ai))).status, 200, 'reading is not limited');
+	assert.equal((await request(app).post(url(C.busy, 'regenerate')).set(auth(C.busy)).send(body)).status, 200);
 });
 
 test('messages share one limit across socket and HTTP, per user', async () => {
@@ -192,5 +250,25 @@ test('login counts failures per account and address, with a higher limit per acc
 test('X-Forwarded-For is ignored unless proxy hops are configured', async () => {
 	const { trustProxyHops } = await import('../src/config/limits.js');
 	assert.equal(app.get('trust proxy fn')('10.0.0.1', 0), false);
-	assert.deepEqual(['2', undefined, 'true', '-1', '1.5'].map((value) => trustProxyHops(value)), [2, 0, 0, 0, 0]);
+	assert.deepEqual(['2', '0', '', undefined].map((value) => trustProxyHops(value)), [2, 0, 0, 0]);
+});
+
+test('limit variables: unset or empty means the default, anything invalid is refused', async () => {
+	const { readLimits, trustProxyHops } = await import('../src/config/limits.js');
+	assert.equal(readLimits({}).loginPerIp, 50);
+	assert.deepEqual(readLimits({ LOGIN_IP_LIMIT: '', MESSAGE_LIMIT_PER_MINUTE: ' ' }), readLimits({}));
+	for (const value of ['abc', '0', '-1', '1.5', '1e3', 'true']) {
+		assert.throws(() => readLimits({ MESSAGE_LIMIT_PER_MINUTE: value }), /MESSAGE_LIMIT_PER_MINUTE/, value);
+	}
+	for (const value of ['true', '-1', '1.5']) assert.throws(() => trustProxyHops(value), /TRUST_PROXY_HOPS/, value);
+});
+
+test('the server does not start with an invalid limit variable', () => {
+	for (const name of ['UPLOAD_LIMIT_PER_HOUR', 'TRUST_PROXY_HOPS']) {
+		// The invalid database address makes sure this can never connect to a real one.
+		const env = { PATH: process.env.PATH, AI_SERVICE_TOKEN: 'x', MONGODB_URI: 'invalid://', [name]: 'lots' };
+		const run = spawnSync(process.execPath, ['server.js'], { cwd: fileURLToPath(new URL('..', import.meta.url)), env, encoding: 'utf8', timeout: 20_000 });
+		assert.equal(run.status, 1);
+		assert.match(run.stderr, new RegExp(`${name} must be a whole number`));
+	}
 });
