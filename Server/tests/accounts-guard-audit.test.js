@@ -17,6 +17,7 @@ import { startTemporaryPasswordClock } from '../src/services/auth.service.js';
 import { registerConnectionHandlers } from '../src/socket/index.js';
 import { AuthorizationError } from '../src/utils/AppError.js';
 import { SOCKET_EVENTS } from '../src/utils/socket.utils.js';
+import storageProvider from '../src/providers/storage/storage.provider.js';
 
 const SERVER = fileURLToPath(new URL('..', import.meta.url));
 const PASSWORD = 'correct-horse-1';
@@ -222,6 +223,9 @@ test('sign-ins, failed sign-ins, password changes and sign-outs are audited', as
 });
 
 test('adding members, group ownership transfer and document deletion are audited', async () => {
+	const originalDeleteFile = storageProvider.deleteFile;
+	storageProvider.deleteFile = async () => {};
+	try {
 	const added = await member('added');
 	const joiner = await member('joiner');
 	const groupId = (await request(app).post('/api/v1/groups').set(auth()).send({ name: 'Open', visibility: 'org' })).body.data.group.id;
@@ -239,6 +243,9 @@ test('adding members, group ownership transfer and document deletion are audited
 	assert.equal(String((await one('group.member_joined')).actorId), joiner.id);
 	assert.deepEqual((await one('document.deleted')).meta, { name: 'plan.md', groupId });
 	assert.equal((await one('group.ownership_transferred')).meta.to, added.id);
+	} finally {
+		storageProvider.deleteFile = originalDeleteFile;
+	}
 });
 
 test('the server refuses a short or example JWT_SECRET', () => {

@@ -41,6 +41,7 @@ const documentSchema = new Schema(
 		metadata: { type: documentMetadataSchema, default: () => ({}) },
 		version: { type: Number, default: 1, min: 1 },
 		deletedAt: { type: Date, default: null },
+		deletionPending: { type: Boolean, default: false, index: true },
 		uploadedAt: { type: Date, default: Date.now },
 	},
 	{ timestamps: true, toJSON: { virtuals: true }, toObject: { virtuals: true } }

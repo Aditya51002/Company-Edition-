@@ -6,8 +6,8 @@ import User from '../models/User.js';
 import Department from '../models/Department.js';
 import Group from '../models/Group.js';
 import GroupMember from '../models/GroupMember.js';
-import { ORG_ROLES } from '../constants/roles.js';
-import { AuthenticationError, ConflictError, ValidationError } from '../utils/AppError.js';
+import { isOrgAdmin, ORG_ROLES } from '../constants/roles.js';
+import { AuthenticationError, AuthorizationError, ConflictError, ValidationError } from '../utils/AppError.js';
 import defaultLogger, { assertLogger } from '../utils/logger.js';
 import audit from './audit.service.js';
 import { JWT_ALGORITHM } from '../config/jwt.js';
@@ -269,13 +269,16 @@ export function createAuthService({ logger = defaultLogger } = {}) {
 		audit.record({ orgId: user.orgId, actorId: user._id, action: 'auth.logout', targetType: 'user', targetId: user._id, ip });
 	}
 
-	async function searchUsers({ orgId, query, currentUserId, groupId, limit = 10 }) {
+	async function searchUsers({ orgId, query, currentUserId, groupId, orgRole, limit = 10 }) {
 		if (!query || typeof query !== 'string' || query.trim().length < 2) return [];
 
 		const safeQuery = escapeRegex(query.trim());
 		const excludeUserIds = [currentUserId];
 		if (groupId) {
 			await requireOrgGroup(orgId, groupId);
+			if (!isOrgAdmin(orgRole) && !await GroupMember.exists({ orgId, group: groupId, user: currentUserId, banned: false })) {
+				throw new AuthorizationError('You must be an active member of this group to search its members');
+			}
 			const existingMembers = await GroupMember.find({ orgId, group: groupId }).select('user').lean();
 			existingMembers.forEach((member) => member.user && excludeUserIds.push(member.user));
 		}

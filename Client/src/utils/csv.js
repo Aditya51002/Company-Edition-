@@ -41,11 +41,15 @@ export function parseCsv(text) {
 }
 
 export function toCsv(rows) {
-  const escape = (value) => {
-    const text = String(value ?? '');
+  const passwordColumns = (rows[0] || []).map((column) => /password$/i.test(String(column ?? '')));
+  const escape = (value, preservePassword) => {
+    let text = String(value ?? '');
+    // Spreadsheet apps execute cells beginning with formula markers. Credentials
+    // must stay byte-for-byte unchanged so a downloaded temporary password works.
+    if (!preservePassword && /^\s*[=+\-@]/.test(text)) text = `'${text}`;
     return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
   };
-  return `${rows.map((row) => row.map(escape).join(',')).join('\r\n')}\r\n`;
+  return `${rows.map((row, rowIndex) => row.map((value, columnIndex) => escape(value, rowIndex > 0 && passwordColumns[columnIndex])).join(',')).join('\r\n')}\r\n`;
 }
 
 export const EMPLOYEE_CSV_COLUMNS = ['name', 'loginId', 'email', 'orgRole', 'departments'];

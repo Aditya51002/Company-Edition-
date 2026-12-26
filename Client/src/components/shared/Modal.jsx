@@ -83,9 +83,9 @@ function Modal({
         role="dialog"
         aria-modal="true"
         tabIndex={-1}
-        className={`relative w-full ${SIZE_CLASSES[size] || SIZE_CLASSES.lg} rounded-md border-2 border-border bg-[#0f131b] p-0 shadow-panel transform transition-all duration-180 ease-out`}
+        className={`relative flex max-h-[90vh] flex-col w-full ${SIZE_CLASSES[size] || SIZE_CLASSES.lg} rounded-md border-2 border-border bg-[#0f131b] p-0 shadow-panel transform transition-all duration-180 ease-out`}
       >
-        <div className="flex flex-col h-full">
+        <div className="flex min-h-0 flex-col">
           <div className="flex items-start justify-between gap-4 border-b-2 border-border px-5 py-4">
             <div>
               {sectionLabel && <p className="section-label text-groupBlue">{sectionLabel}</p>}

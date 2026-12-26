@@ -16,6 +16,7 @@ export const DOCUMENT_STATUS = Object.freeze({
   PROCESSING: 'processing',
   READY: 'ready',
   FAILED: 'failed',
+  DELETION_PENDING: 'deletion_pending',
 });
 
 export const statusBadgeClasses = {
@@ -61,6 +62,10 @@ export function getDocumentStatusPresentation(rawStatus, progress = 0) {
       spinning: false,
       isTerminal: true,
     };
+  }
+
+  if (status === DOCUMENT_STATUS.DELETION_PENDING) {
+    return { status, label: 'Deletion in progress', Icon: LoaderCircle, className: statusBadgeClasses.processing, spinning: true, isTerminal: false };
   }
 
   if (status === DOCUMENT_STATUS.PROCESSING) {

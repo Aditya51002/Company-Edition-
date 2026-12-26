@@ -16,6 +16,8 @@ import { getIO } from '../socket/index.js';
 import { SOCKET_EVENTS } from '../utils/socket.utils.js';
 import { fromParent } from '../models/plugins/requireOrgFilter.js';
 import audit from './audit.service.js';
+import { DEFAULT_PAGE, DEFAULT_PAGE_SIZE } from '../constants/pagination.js';
+import { validatePagination } from '../validators/message.validator.js';
 
 function getId(value) {
 	return value?.toString?.() || value?._id?.toString?.() || value;
@@ -70,7 +72,7 @@ function assertAcceptableFile(file) {
 	assertRealFile(extension, file.buffer);
 }
 
-export function createDocumentService({ provider = storageProvider, logger = defaultLogger } = {}) {
+export function createDocumentService({ storageTimeoutMs = 30_000, provider = storageProvider, logger = defaultLogger } = {}) {
 	assertLogger(logger);
 
 	async function findOrgDocument(orgId, documentId) {
@@ -193,13 +195,26 @@ export function createDocumentService({ provider = storageProvider, logger = def
 		return dtos;
 	}
 
-	async function listDocuments({ orgId, userId, groupId }) {
+	async function listDocuments({ orgId, userId, groupId, page = DEFAULT_PAGE, limit = DEFAULT_PAGE_SIZE, before }) {
 		await ensureGroupAccess({ orgId, userId, groupId });
-		const documents = await Document.find({ orgId, group: groupId })
-			.populate(fromParent('uploadedBy', 'name username avatar'))
-			.sort({ uploadedAt: -1 })
-			.lean();
-		return documents.map((document) => toDocumentDto(document));
+		const pagination = validatePagination({ page, limit });
+		const filter = { orgId, group: groupId };
+		// "Load more" asks by age, not page number: page numbers shift when files are added or deleted.
+		if (before !== undefined) {
+			const date = new Date(typeof before === 'string' ? before : NaN);
+			if (Number.isNaN(date.getTime())) throw new ValidationError('Before must be a date');
+			filter.uploadedAt = { $lte: date };
+		}
+		const [documents, total] = await Promise.all([
+			Document.find(filter)
+				.populate(fromParent('uploadedBy', 'name username avatar'))
+				.sort({ uploadedAt: -1, _id: -1 })
+				.skip((pagination.page - 1) * pagination.limit)
+				.limit(pagination.limit)
+				.lean(),
+			Document.countDocuments(filter),
+		]);
+		return { documents: documents.map((document) => toDocumentDto(document)), pagination: { ...pagination, total, hasNextPage: pagination.page * pagination.limit < total } };
 	}
 
 	async function getDocument({ orgId, userId, documentId }) {
@@ -214,7 +229,7 @@ export function createDocumentService({ provider = storageProvider, logger = def
 		await requireOrgGroup(orgId, groupId);
 		const isMember = await GroupMember.exists({ orgId, group: groupId, user: userId, banned: false });
 		const document = isMember && mongoose.isValidObjectId(documentId)
-			? await Document.findOne({ _id: documentId, orgId, group: groupId }).lean()
+			? await Document.findOne({ _id: documentId, orgId, group: groupId, deletionPending: { $ne: true } }).lean()
 			: null;
 		if (!document) throw new NotFoundError('Document');
 		return { url: signedUrlFor(provider, document.storage, DOWNLOAD_URL_TTL_SECONDS) };
@@ -237,48 +252,73 @@ export function createDocumentService({ provider = storageProvider, logger = def
 			throw new AuthorizationError('You do not have permission to delete this document');
 		}
 
-		const aiServiceUrl = (process.env.AI_SERVICE_URL || 'http://localhost:8000').replace(/\/+$/, '');
-		const aiServiceToken = process.env.AI_SERVICE_TOKEN;
-		if (!aiServiceToken) {
-			throw new DependencyError('AI_SERVICE_TOKEN is not configured');
+		if (!document.deletionPending) {
+			document.deletionPending = true;
+			await document.save();
+			// Recorded when asked for: a later retry has no person or address to record.
+			audit.record({ orgId, actorId: userId, action: 'document.deleted', targetType: 'document', targetId: documentId, meta: { name: document.name, groupId: document.group.toString() }, ip });
 		}
+		try {
+			await finishDocumentDeletion(document);
+			return { success: true, deletionPending: false };
+		} catch (error) {
+			logger.error('Document deletion remains pending', { error, documentId: documentId.toString(), orgId: orgId.toString() });
+			const io = getIO();
+			io?.to(`group:${document.group}`).emit(SOCKET_EVENTS.DOCUMENT_UPDATED, {
+				documentId: documentId.toString(), groupId: document.group.toString(), status: 'deletion_pending', deletionPending: true,
+			});
+			return { success: true, deletionPending: true };
+		}
+	}
 
+	// The storage library sets no time limit, and one silent call would stop every later retry.
+	async function deleteStoredFile(storage) {
+		let timer;
+		const tooSlow = new Promise((_resolve, reject) => {
+			timer = setTimeout(() => reject(new DependencyError('Storage did not answer in time')), storageTimeoutMs);
+		});
+		try { await Promise.race([provider.deleteFile(storage), tooSlow]); }
+		finally { clearTimeout(timer); }
+	}
+
+	async function finishDocumentDeletion(document) {
+		const aiServiceToken = process.env.AI_SERVICE_TOKEN;
+		if (!aiServiceToken) throw new DependencyError('AI_SERVICE_TOKEN is not configured');
+		const aiServiceUrl = (process.env.AI_SERVICE_URL || 'http://localhost:8000').replace(/\/+$/, '');
 		const vectorDeleteResponse = await fetch(`${aiServiceUrl}/delete-document`, {
 			method: 'POST',
-			headers: {
-				'Content-Type': 'application/json',
-				'X-AI-Service-Token': aiServiceToken,
-			},
-			body: JSON.stringify({
-				orgId: document.orgId.toString(),
-				groupId: document.group.toString(),
-				documentId: document._id.toString(),
-			}),
+			headers: { 'Content-Type': 'application/json', 'X-AI-Service-Token': aiServiceToken },
+			body: JSON.stringify({ orgId: document.orgId.toString(), groupId: document.group.toString(), documentId: document._id.toString() }),
 			signal: AbortSignal.timeout(30000),
 		});
-		if (!vectorDeleteResponse.ok) {
-			const details = await vectorDeleteResponse.text();
-			throw new DependencyError(`Could not remove document vectors (${vectorDeleteResponse.status}): ${details}`);
-		}
-
-		if (document.storage?.key) {
-			try {
-				await provider.deleteFile(document.storage);
-			} catch (error) {
-				logger.error('Failed to delete document from storage provider', { error, documentId, key: document.storage.key });
-			}
-		}
-
-		await Document.deleteOne({ _id: documentId, orgId });
-		audit.record({ orgId, actorId: userId, action: 'document.deleted', targetType: 'document', targetId: documentId, meta: { name: document.name, groupId: document.group.toString() }, ip });
+		if (!vectorDeleteResponse.ok) throw new DependencyError(`Could not remove document vectors (${vectorDeleteResponse.status})`);
+		if (document.storage?.key) await deleteStoredFile(document.storage);
+		await Document.deleteOne({ _id: document._id, orgId: document.orgId, deletionPending: true });
 		const io = getIO();
-		if (io && document.group) {
-			io.to(`group:${document.group}`).emit(SOCKET_EVENTS.DOCUMENT_DELETED, {
-				documentId: documentId.toString(),
-				groupId: document.group.toString(),
-			});
+		io?.to(`group:${document.group}`).emit(SOCKET_EVENTS.DOCUMENT_DELETED, { documentId: document._id.toString(), groupId: document.group.toString() });
+	}
+
+	async function resumePendingDocumentDeletes() {
+		const pending = await Document.find({ deletionPending: true }).setOptions({ skipOrgFilter: true });
+		for (const document of pending) {
+			try { await finishDocumentDeletion(document); }
+			catch (error) { logger.error('Pending document deletion retry failed', { error, documentId: document._id.toString() }); }
 		}
-		return { success: true };
+		return pending.length;
+	}
+
+	// shortcut: one server retries every pending file in turn, add backoff if they pile up
+	function startDocumentDeletionRetries(intervalMs = 5 * 60 * 1000) {
+		let running = false;
+		const run = async () => {
+			if (running) return;
+			running = true;
+			try { await resumePendingDocumentDeletes(); }
+			catch (error) { logger.error('Could not retry pending document deletions', { error }); }
+			finally { running = false; }
+		};
+		void run(); // also picks up what a restart left, without holding up startup
+		return setInterval(run, intervalMs).unref();
 	}
 
 	async function reprocessDocument({ orgId, userId, documentId }) {
@@ -291,6 +331,7 @@ export function createDocumentService({ provider = storageProvider, logger = def
 			throw new AuthorizationError('You do not have permission to reprocess this document');
 		}
 
+		if (document.deletionPending) throw new ConflictError('Document deletion is still in progress');
 		if (document.processingStatus === DOCUMENT_PROCESSING_STATUS.READY && document.metadata?.vectorized) {
 			return toDocumentDto(document);
 		}
@@ -307,9 +348,9 @@ export function createDocumentService({ provider = storageProvider, logger = def
 		return toDocumentDto(document);
 	}
 
-	return { deleteDocument, getDocument, getDownloadUrl, listDocuments, reprocessDocument, uploadDocument };
+	return { deleteDocument, getDocument, getDownloadUrl, listDocuments, reprocessDocument, resumePendingDocumentDeletes, startDocumentDeletionRetries, uploadDocument };
 }
 
 const documentService = createDocumentService();
-export const { deleteDocument, getDocument, getDownloadUrl, listDocuments, reprocessDocument, uploadDocument } = documentService;
+export const { deleteDocument, getDocument, getDownloadUrl, listDocuments, reprocessDocument, startDocumentDeletionRetries, uploadDocument } = documentService;
 export default documentService;

@@ -97,7 +97,14 @@ export function createMessageService({ indexer, logger = defaultLogger } = {}) {
 		else message.readBy.push({ user: userId, readAt: new Date() });
 		await Promise.all([
 			message.save(),
-			GroupMember.updateOne({ orgId, group: groupId, user: userId }, { $set: { lastReadMessage: message._id } }),
+			// The conditional update is atomic: concurrent tabs can only replace the
+			// cursor with a greater message id. Receipts above still record older reads.
+			GroupMember.updateOne({
+				orgId,
+				group: groupId,
+				user: userId,
+				$or: [{ lastReadMessage: null }, { lastReadMessage: { $lt: message._id } }],
+			}, { $set: { lastReadMessage: message._id } }),
 		]);
 		return message;
 	}

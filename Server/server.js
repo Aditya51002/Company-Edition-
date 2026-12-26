@@ -5,6 +5,7 @@ import app from './src/app.js';
 import { assertJwtSecret } from './src/config/jwt.js';
 import { startTemporaryPasswordClock } from './src/services/auth.service.js';
 import documentProcessor from './src/services/rag/documentProcessor.service.js';
+import { startDocumentDeletionRetries } from './src/services/document.service.js';
 import { initializeSocketServer } from './src/socket/index.js';
 
 const PORT = process.env.PORT || 5000;
@@ -16,6 +17,7 @@ async function startServer() {
 	assertJwtSecret();
 	await connectDatabase();
 	await startTemporaryPasswordClock();
+	startDocumentDeletionRetries();
 	await documentProcessor.resumePending();
 	const httpServer = createServer(app);
 	initializeSocketServer(httpServer);
@@ -28,4 +30,4 @@ startServer().catch((error) => {
 	console.error('Failed to start server:', error);
 	process.exit(1);
 });
-// TODO: implement\n
+

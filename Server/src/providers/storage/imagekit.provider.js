@@ -76,7 +76,8 @@ class ImageKitStorageProvider {
 
 		return new Promise((resolve, reject) => {
 			imagekit.deleteFile(fileId, (error, result) => {
-				if (error) {
+				// Already gone is what was wanted; a retry must not fail forever on it.
+				if (error && !/does not exist/i.test(error.message || '')) {
 					reject(new DependencyError(`ImageKit storage deletion failed: ${error.message || 'Storage error'}`));
 					return;
 				}

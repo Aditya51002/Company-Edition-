@@ -62,7 +62,7 @@ const browse = asyncHandler(async (req, res) => {
 });
 
 const getById = asyncHandler(async (req, res) => {
-	const summary = await groupService.getGroupSummary({ orgId: req.auth.orgId, groupId: req.params.groupId, requesterId: req.user._id });
+	const summary = await groupService.getGroupSummary({ orgId: req.auth.orgId, groupId: req.params.groupId, requesterId: req.user._id, orgRole: req.auth.orgRole });
 	return success(res, {
 		message: 'Group fetched successfully',
 		data: {
@@ -73,7 +73,7 @@ const getById = asyncHandler(async (req, res) => {
 });
 
 const listMembers = asyncHandler(async (req, res) => {
-	const members = await groupService.listMembers({ orgId: req.auth.orgId, groupId: req.params.groupId, requesterId: req.user._id });
+	const members = await groupService.listMembers({ orgId: req.auth.orgId, groupId: req.params.groupId, requesterId: req.user._id, orgRole: req.auth.orgRole });
 	return success(res, { message: 'Members fetched successfully', data: { members } });
 });
 

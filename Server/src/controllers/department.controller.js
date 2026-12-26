@@ -1,3 +1,4 @@
+import { isOrgAdmin } from '../constants/roles.js';
 import departmentService from '../services/department.service.js';
 import asyncHandler from '../utils/asyncHandler.js';
 import { created, success } from '../utils/response.js';
@@ -15,7 +16,7 @@ function toDepartmentDto(department) {
 	};
 }
 
-const context = (req) => ({ orgId: req.auth.orgId, actor: req.user, ip: req.ip });
+const context = (req) => ({ orgId: req.auth.orgId, actor: req.user, requesterId: req.user._id, orgRole: req.auth.orgRole, ip: req.ip });
 
 const list = asyncHandler(async (req, res) => {
 	const departments = await departmentService.listDepartments({ orgId: req.auth.orgId });
@@ -41,7 +42,7 @@ const listMembers = asyncHandler(async (req, res) => {
 	const members = await departmentService.listMembers({ ...context(req), departmentId: req.params.id });
 	return success(res, {
 		message: 'Department members fetched successfully',
-		data: { members: members.map((m) => ({ id: m._id.toString(), name: m.name, loginId: m.loginId, email: m.email || null, orgRole: m.orgRole, accountStatus: m.accountStatus })) },
+		data: { members: members.map((m) => ({ id: m._id.toString(), name: m.name, loginId: m.loginId, ...((isOrgAdmin(req.auth.orgRole) || m._id.equals(req.user._id)) && m.email ? { email: m.email } : {}), orgRole: m.orgRole, accountStatus: m.accountStatus })) },
 	});
 });
 

@@ -18,14 +18,18 @@ function SourceDrawer({ isOpen, onClose, source, documents = [] }) {
       : null;
 
   // Find the matching workspace document; opening it fetches a signed URL
-  const matchingDoc = documents.find(
+  const listed = documents.find(
     (d) =>
       d.id === source.documentId ||
       d.name?.toLowerCase() === docName.toLowerCase() ||
       d.originalName?.toLowerCase() === docName.toLowerCase(),
   );
 
-  const fileUrl = Boolean(matchingDoc?.groupId);
+  // The list is loaded in pages, so a cited file may not be in it yet. The server checks access on open.
+  const groupId = documents[0]?.groupId;
+  const matchingDoc = listed || (source.documentId && groupId ? { id: source.documentId, groupId } : null);
+
+  const fileUrl = Boolean(matchingDoc?.groupId) && !matchingDoc.deletionPending;
 
   const citationText = `${docName}${pageLabel ? `, ${pageLabel}` : ''}${chunkLabel ? ` (${chunkLabel})` : ''}`;
 

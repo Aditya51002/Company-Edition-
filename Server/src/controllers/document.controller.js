@@ -10,8 +10,8 @@ const create = asyncHandler(async (req, res) => {
 });
 
 const list = asyncHandler(async (req, res) => {
-	const documents = await listDocuments({ orgId: req.auth.orgId, userId: req.user._id, groupId: req.params.groupId });
-	return success(res, { message: 'Documents fetched successfully', data: { documents } });
+	const result = await listDocuments({ orgId: req.auth.orgId, userId: req.user._id, groupId: req.params.groupId, page: req.query.page, limit: req.query.limit, before: req.query.before });
+	return success(res, { message: 'Documents fetched successfully', data: result });
 });
 
 const getById = asyncHandler(async (req, res) => {
@@ -25,8 +25,8 @@ const reprocess = asyncHandler(async (req, res) => {
 });
 
 const remove = asyncHandler(async (req, res) => {
-	await deleteDocument({ orgId: req.auth.orgId, userId: req.user._id, orgRole: req.auth.orgRole, documentId: req.params.documentId, ip: req.ip });
-	return success(res, { message: 'Document deleted successfully', data: {} });
+	const result = await deleteDocument({ orgId: req.auth.orgId, userId: req.user._id, orgRole: req.auth.orgRole, documentId: req.params.documentId, ip: req.ip });
+	return success(res, { message: result.deletionPending ? 'File deletion is still in progress. Collix will retry automatically.' : 'Document deleted successfully', data: result });
 });
 
 const download = asyncHandler(async (req, res) => {

@@ -40,6 +40,9 @@ function DocumentList({
   onDeleteDocument,
   onRetry,
   enableControls = false,
+  hasMore = false,
+  loadingMore = false,
+  onLoadMore,
 }) {
   const [deletingId, setDeletingId] = useState(null);
   const [query, setQuery] = useState('');
@@ -137,7 +140,7 @@ function DocumentList({
     );
   }
 
-  if (documents.length === 0) {
+  if (documents.length === 0 && !hasMore) {
     return (
       <div className="flex flex-col items-center justify-center rounded-sm border-2 border-border bg-[#0f131b] px-4 py-8 text-center">
         <div className="flex h-10 w-10 items-center justify-center border-2 border-border bg-background">
@@ -191,6 +194,10 @@ function DocumentList({
         </div>
       )}
 
+      {hasMore && enableControls && (
+        <p className="text-[10px] text-secondaryText">Search and filters cover the loaded documents only. Load more to include older ones.</p>
+      )}
+
       {visibleDocuments.length === 0 ? (
         <div className="border-2 border-dashed border-border bg-[#0f131b] px-4 py-8 text-center text-xs text-secondaryText">
           No documents match these filters.
@@ -203,7 +210,7 @@ function DocumentList({
         const status = getDocumentStatusPresentation(rawStatus, progress);
         const fileTypeLabel = formatDocumentType(doc.mimeType, doc.name);
         const formattedSize = formatDocumentSize(doc.size);
-        const fileUrl = doc.groupId && rawStatus !== 'uploading'; // a signed URL is fetched on click
+        const fileUrl = doc.groupId && rawStatus !== 'uploading' && !doc.deletionPending;
         const DocumentIcon = getDocumentIcon(doc);
         const StatusIcon = status.Icon;
 
@@ -259,7 +266,7 @@ function DocumentList({
                   </>
                 )}
 
-                {onDeleteDocument && (
+                {onDeleteDocument && !doc.deletionPending && (
                   <button
                     type="button"
                     onClick={() => handleDelete(doc)}
@@ -275,6 +282,11 @@ function DocumentList({
           </div>
         );
       })}
+      {hasMore && (
+        <button type="button" onClick={onLoadMore} disabled={loadingMore} className="w-full border-2 border-border bg-background px-4 py-2 text-xs font-black uppercase tracking-[0.12em] text-primaryText hover:border-groupBlue disabled:opacity-60">
+          {loadingMore ? 'Loading documents…' : 'Load more documents'}
+        </button>
+      )}
     </div>
   );
 }
