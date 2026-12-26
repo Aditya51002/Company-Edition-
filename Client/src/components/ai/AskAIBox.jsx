@@ -2,7 +2,7 @@ import { SendHorizontal } from 'lucide-react';
 import { useLayoutEffect, useRef, useState, useEffect, useCallback } from 'react';
 import toast from 'react-hot-toast';
 import useSocket from '../../hooks/useSocket.jsx';
-import { routeMessage, sendProblem } from '../../utils/composer.js';
+import { pendingSend, routeMessage, sendProblem } from '../../utils/composer.js';
 
 const NOT_CONNECTED = 'Not connected, try again';
 const SEND_TIMEOUT_MS = 10000;
@@ -15,6 +15,7 @@ function AskAIBox({ onUploadDocuments, onAddDocuments, onOpenDocuments, onAskAi,
   const [sending, setSending] = useState(false);
 
   const isTypingRef = useRef(false);
+  const pendingRef = useRef(null);
   const inactivityTimerRef = useRef(null);
 
   const textareaRef = useRef(null);
@@ -141,14 +142,18 @@ function AskAIBox({ onUploadDocuments, onAddDocuments, onOpenDocuments, onAskAi,
 
     if (!trimmedQuestion) return;
     setSending(true);
+    pendingRef.current = pendingSend(pendingRef.current, activeGroupId, trimmedQuestion);
     socket.timeout(SEND_TIMEOUT_MS).emit(
       'message:send',
-      { groupId: activeGroupId, message: trimmedQuestion, type: 'text' },
+      { groupId: activeGroupId, message: trimmedQuestion, type: 'text', clientMessageId: pendingRef.current.id },
       (timedOut, response) => {
         setSending(false);
         const problem = sendProblem(timedOut, response);
         if (problem) toast.error(problem);
-        else setQuestion('');
+        else {
+          pendingRef.current = null;
+          setQuestion('');
+        }
       },
     );
   };

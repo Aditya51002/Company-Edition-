@@ -4,11 +4,12 @@ import asyncHandler from '../utils/asyncHandler.js';
 import { created, paginated, success } from '../utils/response.js';
 
 const create = asyncHandler(async (req, res) => {
-	const { message, type, attachments, replyTo, mentions } = req.body || {};
+	const { message, type, attachments, replyTo, mentions, clientMessageId } = req.body || {};
 	const savedMessage = await messageService.createUserMessage({
-		orgId: req.auth.orgId, groupId: req.params.groupId, senderId: req.user._id, message, type, attachments, replyTo, mentions,
+		orgId: req.auth.orgId, groupId: req.params.groupId, senderId: req.user._id, message, type, attachments, replyTo, mentions, clientMessageId,
 	});
-	return created(res, { message: 'Message created successfully', data: { message: toMessageDto(savedMessage, { author: req.user }) } });
+	const respond = savedMessage.$locals.repeat ? success : created;
+	return respond(res, { message: 'Message created successfully', data: { message: toMessageDto(savedMessage, { author: req.user }) } });
 });
 
 const list = asyncHandler(async (req, res) => {

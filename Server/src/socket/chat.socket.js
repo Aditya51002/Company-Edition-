@@ -51,12 +51,13 @@ export function registerChatSocketHandlers({
 		return { groupId: roomId };
 	});
 
-	register(SOCKET_EVENTS.MESSAGE_SEND, async ({ groupId, message, type, attachments, replyTo, mentions }) => {
+	register(SOCKET_EVENTS.MESSAGE_SEND, async ({ groupId, message, type, attachments, replyTo, mentions, clientMessageId }) => {
 		const roomId = validateSocketObjectId(groupId, 'Group ID');
 		await assertAccountActive(orgId, userId);
-		const savedMessage = await messageService.createUserMessage({ orgId, groupId: roomId, senderId: userId, message, type, attachments, replyTo, mentions });
+		const savedMessage = await messageService.createUserMessage({ orgId, groupId: roomId, senderId: userId, message, type, attachments, replyTo, mentions, clientMessageId });
 		const payload = toMessageDto(savedMessage, { author: socket.user });
-		io.to(groupRoom(roomId)).emit(SOCKET_EVENTS.MESSAGE_NEW, payload);
+		// A repeat goes back to the sender only: the group has already had it.
+		(savedMessage.$locals.repeat ? socket : io.to(groupRoom(roomId))).emit(SOCKET_EVENTS.MESSAGE_NEW, payload);
 		return { message: payload };
 	});
 
