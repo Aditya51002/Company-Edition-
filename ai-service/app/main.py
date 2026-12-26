@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field, field_validator
 from app.config import settings
 from app.errors import public_message, redact
 from app.graph import compute_confidence, rag_graph, stream_rag_ask
+from app.message_index import index_messages
 from app.rag_store import FileRejected, IngestBusy, get_embeddings, ingest_document
 from app.qdrant_store import (
     QdrantConfigurationError,
@@ -100,6 +101,27 @@ class DeleteDocumentRequest(BaseModel):
     groupId: str
 
 
+class ContextLine(BaseModel):
+    senderName: str = ""
+    text: str = Field(max_length=10000)
+
+
+class MessageItem(BaseModel):
+    messageId: str = Field(min_length=1)
+    senderName: str = ""
+    senderRole: str = ""
+    sentAt: str
+    text: str = Field(min_length=1, max_length=10000)
+    before: list[ContextLine] = Field(default_factory=list, max_length=2)
+    after: list[ContextLine] = Field(default_factory=list, max_length=2)
+
+
+class IndexMessagesRequest(BaseModel):
+    orgId: str = Field(min_length=1)
+    groupId: str = Field(min_length=1)
+    messages: list[MessageItem] = Field(min_length=1, max_length=64)
+
+
 @app.get("/health")
 def health():
     return {"status": "ok", "model": settings.groq_model}
@@ -130,6 +152,21 @@ async def ingest(req: IngestRequest, _auth: None = Depends(require_backend_token
         raise HTTPException(status_code=503, detail={"code": "BUSY"}) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=redact(str(exc))) from exc
+    except QdrantConfigurationError as exc:
+        raise HTTPException(status_code=500, detail=public_message()) from exc
+    except QdrantUnavailableError as exc:
+        raise HTTPException(status_code=503, detail=public_message()) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=public_message()) from exc
+
+
+@app.post("/index-messages")
+async def index_chat_messages(req: IndexMessagesRequest, _auth: None = Depends(require_backend_token)):
+    try:
+        indexed = await index_messages(req.orgId, req.groupId, [message.model_dump() for message in req.messages])
+        return {"indexed": indexed}
+    except IngestBusy as exc:
+        raise HTTPException(status_code=503, detail={"code": "BUSY"}) from exc
     except QdrantConfigurationError as exc:
         raise HTTPException(status_code=500, detail=public_message()) from exc
     except QdrantUnavailableError as exc:

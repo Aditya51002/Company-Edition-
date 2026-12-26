@@ -6,6 +6,7 @@ import { AuthorizationError, NotFoundError } from '../utils/AppError.js';
 import defaultLogger, { assertLogger } from '../utils/logger.js';
 import { validateMessageInput, validatePagination } from '../validators/message.validator.js';
 import eventBus from './eventBus.service.js';
+import messageIndexer from './messageIndexer.service.js';
 import { requireOrgGroup } from './orgScope.service.js';
 import User from '../models/User.js';
 import { fromParent } from '../models/plugins/requireOrgFilter.js';
@@ -30,12 +31,14 @@ export function createMessageService({ indexer, logger = defaultLogger } = {}) {
 		return active.map((user) => ({ user: user._id }));
 	}
 
-	async function persistMessage({ orgId, groupId, senderId = null, message = '', type, attachments = [], replyTo, mentions = [], aiMetadata, clientMessageId }) {
+	async function persistMessage({ orgId, groupId, senderId = null, message = '', type, attachments = [], replyTo, mentions = [], aiMetadata, clientMessageId, senderRole }) {
 		if (replyTo) {
 			const parent = await Message.exists({ _id: replyTo, orgId, group: groupId, deleted: false });
 			if (!parent) throw new NotFoundError('Reply target message');
 		}
-		const savedMessage = await Message.create({ orgId, group: groupId, sender: senderId, message: message.trim(), type, attachments, replyTo, mentions, aiMetadata, clientMessageId });
+		const savedMessage = await Message.create({ orgId, group: groupId, sender: senderId, message: message.trim(), type, attachments, replyTo, mentions, aiMetadata, clientMessageId, senderRole,
+			// Only what people type: AI answers would be quoted back to the AI.
+			indexPending: type === 'text' ? true : undefined });
 		if (indexer?.indexMessage) {
 			void Promise.resolve(indexer.indexMessage(savedMessage)).catch((error) => {
 				logger.error('Message indexing dispatch failed', { error, messageId: savedMessage._id.toString() });
@@ -61,8 +64,10 @@ export function createMessageService({ indexer, logger = defaultLogger } = {}) {
 		const earlier = await findRepeat(id);
 		if (earlier) return earlier;
 		let savedMessage;
+		// Kept with the message for the search index: the role may change before it is indexed.
+		const senderRole = type === 'text' ? (await GroupMember.findOne({ orgId, group: groupId, user: senderId }).select('role').lean())?.role : undefined;
 		try {
-			savedMessage = await persistMessage({ orgId, groupId, senderId, message, type, attachments, replyTo, mentions: await groupMentions(orgId, groupId, mentions), clientMessageId: clientMessageId ?? undefined });
+			savedMessage = await persistMessage({ orgId, groupId, senderId, message, type, attachments, replyTo, mentions: await groupMentions(orgId, groupId, mentions), clientMessageId: clientMessageId ?? undefined, senderRole });
 		} catch (error) {
 			// The same send arrived twice at once and the unique index let only one in.
 			const first = error.code === 11000 && await findRepeat(id);
@@ -132,5 +137,5 @@ export function createMessageService({ indexer, logger = defaultLogger } = {}) {
 	return { createSystemMessage, createUserMessage, getRecentConversation, listMessages, markMessageRead, requireMembership };
 }
 
-const messageService = createMessageService();
+const messageService = createMessageService({ indexer: messageIndexer });
 export default messageService;
