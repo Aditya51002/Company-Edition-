@@ -67,6 +67,9 @@ test('group-scoped search requires group membership', async () => {
 test('invalid notification category filters return a client error', async () => {
 	const res = await request(app).get('/api/v1/notifications').query({ category: '$where' }).set(auth(A.token));
 	assert.equal(res.status, 400, JSON.stringify(res.body));
+	for (const filter of ['category[$ne]=x', 'status[$ne]=x', 'status=unread&status=read']) {
+		assert.equal((await request(app).get(`/api/v1/notifications?${filter}`).set(auth(A.token))).status, 400, filter);
+	}
 });
 
 test('a disallowed CORS origin receives 403', async () => {
