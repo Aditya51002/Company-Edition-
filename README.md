@@ -65,7 +65,8 @@ Create the Python environment and install the AI service dependencies:
 cd ai-service
 python3.12 -m venv .venv
 .venv/bin/python -m pip install --upgrade pip
-.venv/bin/pip install -r requirements.txt
+# Linux x86_64, Python 3.12: the exact tested versions. Elsewhere use -r requirements.txt
+.venv/bin/pip install --require-hashes --extra-index-url https://download.pytorch.org/whl/cpu -r requirements.lock
 cd ..
 ```
 

@@ -79,9 +79,13 @@ Install and start the service:
 cd ai-service
 python3.12 -m venv .venv
 .venv/bin/python -m pip install --upgrade pip
-.venv/bin/pip install -r requirements.txt
+# Linux x86_64, Python 3.12: the exact tested versions. Elsewhere use -r requirements.txt
+.venv/bin/pip install --require-hashes --extra-index-url https://download.pytorch.org/whl/cpu -r requirements.lock
 .venv/bin/uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
+
+After changing `requirements.txt`, rebuild the lock with the command at the top of
+`requirements.lock` (it needs `uv`) and commit both.
 
 Liveness: `http://localhost:8000/health`
 
