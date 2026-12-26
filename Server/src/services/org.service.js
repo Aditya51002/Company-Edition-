@@ -63,7 +63,7 @@ export function createOrgService({ logger = defaultLogger, groups = groupService
 		const $set = {};
 		if (name !== undefined) $set.name = name;
 		if (settings.allowEmployeeGroupCreation !== undefined) $set['settings.allowEmployeeGroupCreation'] = settings.allowEmployeeGroupCreation;
-		const organization = await Organization.findByIdAndUpdate(orgId, { $set }, { new: true, runValidators: true }).lean();
+		const organization = await Organization.findByIdAndUpdate(orgId, { $set }, { returnDocument: 'after', runValidators: true }).lean();
 		invalidateOrganizationCache(orgId);
 		audit.record({ orgId, actorId: actor._id, action: 'org.updated', targetType: 'organization', targetId: orgId, meta: { fields: Object.keys($set) }, ip });
 		return organization;

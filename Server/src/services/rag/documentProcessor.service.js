@@ -210,7 +210,7 @@ export function createDocumentProcessor({ queue = queueProvider, provider = stor
 				const updatedDoc = await Document.findOneAndUpdate(
 					{ _id: documentId, orgId, ...NOT_DELETING },
 					{ processingStatus: DOCUMENT_PROCESSING_STATUS.QUEUED },
-					{ new: true }
+					{ returnDocument: 'after' }
 				);
 				if (updatedDoc) {
 					broadcastDocumentStatus({
