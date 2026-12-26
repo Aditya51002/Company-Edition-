@@ -94,7 +94,7 @@ export function createNotificationService({ logger = defaultLogger } = {}) {
 					target,
 					data,
 				},
-				{ new: true, upsert: true }
+				{ returnDocument: 'after', upsert: true }
 			);
 		} else {
 			notification = await Notification.create({
@@ -213,7 +213,7 @@ export function createNotificationService({ logger = defaultLogger } = {}) {
 		const notification = await Notification.findOneAndUpdate(
 			{ _id: notificationId, orgId, recipient: userId },
 			{ $set: { status: NOTIFICATION_STATUS.READ, readAt: new Date() } },
-			{ new: true }
+			{ returnDocument: 'after' }
 		).populate([fromParent('actor'), fromParent('group')]);
 
 		if (!notification) return null;
@@ -264,7 +264,7 @@ export function createNotificationService({ logger = defaultLogger } = {}) {
 				if (typeof preferences.categories[category] === 'boolean') updates[`notificationPreferences.categories.${category}`] = preferences.categories[category];
 			}
 		}
-		const user = await User.findOneAndUpdate({ _id: userId, orgId }, { $set: updates }, { new: true }).select('notificationPreferences').lean();
+		const user = await User.findOneAndUpdate({ _id: userId, orgId }, { $set: updates }, { returnDocument: 'after' }).select('notificationPreferences').lean();
 		return user?.notificationPreferences || getUserPreferences({ orgId, userId });
 	}
 

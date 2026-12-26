@@ -1,4 +1,4 @@
-const GUARDED_OPS = [
+export const GUARDED_OPS = [
 	'find', 'findOne', 'countDocuments', 'estimatedDocumentCount', 'distinct',
 	'updateOne', 'updateMany', 'replaceOne',
 	'deleteOne', 'deleteMany',
@@ -35,12 +35,13 @@ export default function requireOrgFilter(schema) {
 		if (!namesCompany(stages[0]?.$match)) throw refuse(this.model().modelName, 'aggregate', ' (the first stage must match orgId)');
 	});
 
-	schema.pre('bulkWrite', function guardBulkWrite(next, operations, options) {
-		if (options?.skipOrgFilter) return next();
+	// Mongoose 9 passes no next(): a pre hook refuses by throwing.
+	schema.pre('bulkWrite', function guardBulkWrite(operations, options) {
+		if (options?.skipOrgFilter) return;
 		const unscoped = operations.find((operation) => {
 			const [kind, body] = Object.entries(operation)[0];
 			return !namesCompany(kind === 'insertOne' ? body.document : body.filter);
 		});
-		return next(unscoped ? refuse(this.modelName, 'bulkWrite', `(${Object.keys(unscoped)[0]})`) : undefined);
+		if (unscoped) throw refuse(this.modelName, 'bulkWrite', `(${Object.keys(unscoped)[0]})`);
 	});
 }

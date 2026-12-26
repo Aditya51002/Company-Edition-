@@ -24,7 +24,7 @@ the shown URL and update `CLIENT_URL` in `Server/.env` to match.
 
 ## Requirements
 
-- Node.js 20 or newer and npm
+- Node.js 20.19 or newer and npm
 - Python 3.12
 - A MongoDB Cloud cluster and its connection string
 - A Groq API key for AI responses and document processing
