@@ -4,6 +4,8 @@ import connectDatabase from './src/config/database.js';
 import app from './src/app.js';
 import { assertJwtSecret } from './src/config/jwt.js';
 import { startTemporaryPasswordClock } from './src/services/auth.service.js';
+import Message from './src/models/Message.js';
+import messageIndexer from './src/services/messageIndexer.service.js';
 import documentProcessor from './src/services/rag/documentProcessor.service.js';
 import { startDocumentDeletionRetries } from './src/services/document.service.js';
 import { initializeSocketServer } from './src/socket/index.js';
@@ -16,9 +18,11 @@ async function startServer() {
 	}
 	assertJwtSecret();
 	await connectDatabase();
+	await Message.init(); // the unique index that stops double posts must exist before the first send
 	await startTemporaryPasswordClock();
 	startDocumentDeletionRetries();
 	await documentProcessor.resumePending();
+	messageIndexer.start(); // also picks up what a restart left, without holding up startup
 	const httpServer = createServer(app);
 	initializeSocketServer(httpServer);
 	httpServer.listen(PORT, () => {

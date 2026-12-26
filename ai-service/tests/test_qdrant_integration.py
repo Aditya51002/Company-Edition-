@@ -2,7 +2,18 @@ import os
 import unittest
 import uuid
 
-from app.qdrant_store import delete_document_vectors, initialize_qdrant, search_group_chunks, upsert_document_chunks
+from qdrant_client import models
+
+from app.config import settings
+from app.qdrant_store import (
+    delete_document_vectors,
+    get_qdrant_client,
+    initialize_qdrant,
+    search_group_chunks,
+    search_group_messages,
+    upsert_document_chunks,
+    upsert_messages,
+)
 
 
 @unittest.skipUnless(os.getenv("QDRANT_INTEGRATION") == "1", "set QDRANT_INTEGRATION=1 to use Qdrant Cloud")
@@ -64,6 +75,27 @@ class QdrantCloudIntegrationTests(unittest.TestCase):
             self.assertEqual(after_delete, [])
         finally:
             delete_document_vectors(org_id=org_id, group_id=group_id, document_id=document_id)
+
+    @unittest.skipIf(settings.qdrant_collection == "collix_vectors", "set QDRANT_COLLECTION to an existing test collection")
+    def test_messages_are_found_only_in_their_company_and_group(self):
+        initialize_qdrant()
+        org_id, group_id = f"collix-test-org-{uuid.uuid4()}", f"collix-test-{uuid.uuid4()}"
+        vector = [1.0] + [0.0] * 383
+        search = {"query_vector": vector, "limit": 5, "score_threshold": 0.5}
+        try:
+            upsert_messages(org_id=org_id, group_id=group_id, items=[{"messageId": "m1", "content": "sentinel"}], embeddings=[vector])
+            self.assertEqual([r["payload"]["messageId"] for r in search_group_messages(org_id=org_id, group_id=group_id, **search)], ["m1"])
+            self.assertEqual(search_group_messages(org_id=org_id, group_id=f"{group_id}-other", **search), [])
+            self.assertEqual(search_group_messages(org_id=f"{org_id}-other", group_id=group_id, **search), [])
+            self.assertEqual(search_group_chunks(org_id=org_id, group_id=group_id, **search), [])
+        finally:
+            get_qdrant_client().delete(
+                collection_name=settings.qdrant_collection,
+                points_selector=models.FilterSelector(filter=models.Filter(must=[
+                    models.FieldCondition(key="orgId", match=models.MatchValue(value=org_id)),
+                ])),
+                wait=True,
+            )
 
 
 if __name__ == "__main__":

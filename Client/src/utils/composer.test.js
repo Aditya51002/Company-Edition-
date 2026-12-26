@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { routeMessage, sendProblem } from './composer.js';
+import { pendingSend, routeMessage, sendProblem } from './composer.js';
 import { isSafeLink } from './safeLink.js';
 
 test('only the exact word @AI at the start asks the AI', () => {
@@ -21,7 +21,16 @@ test('only http, https and mailto links are allowed', () => {
 });
 
 test('a timed-out send says it may have been sent', () => {
-  assert.equal(sendProblem(new Error('operation has timed out')), 'Could not confirm it was sent. Check the chat before sending again');
+  assert.equal(sendProblem(new Error('operation has timed out')), 'Could not confirm it was sent. Press send again, it will not be posted twice');
   assert.equal(sendProblem(null, { error: { message: 'Too many messages' } }), 'Too many messages');
   assert.equal(sendProblem(null, { success: true }), null);
+});
+
+test('a retry keeps its id; a new message gets a new one', () => {
+  const first = pendingSend(null, 'g1', 'hello');
+  assert.match(first.id, /^[a-f0-9]{32}$/);
+  assert.equal(pendingSend(first, 'g1', 'hello'), first);
+  assert.notEqual(pendingSend(first, 'g2', 'hello').id, first.id);
+  assert.notEqual(pendingSend(first, 'g1', 'hello!').id, first.id);
+  assert.notEqual(pendingSend(null, 'g1', 'hello').id, first.id);
 });

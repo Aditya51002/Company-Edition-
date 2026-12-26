@@ -11,8 +11,11 @@ function isHttpsUrl(url) {
 	return typeof url === 'string' && url.length <= MAX_ATTACHMENT_URL_LENGTH && /^https:\/\//i.test(url) && URL.canParse(url);
 }
 
-export function validateMessageInput({ message = '', type = 'text', attachments = [], mentions = [], replyTo }, allowedTypes = USER_MESSAGE_TYPE_VALUES) {
+export function validateMessageInput({ message = '', type = 'text', attachments = [], mentions = [], replyTo, clientMessageId }, allowedTypes = USER_MESSAGE_TYPE_VALUES) {
 	if (!allowedTypes.includes(type)) throw new ValidationError('Unsupported message type');
+	if (clientMessageId != null && !(typeof clientMessageId === 'string' && /^[A-Za-z0-9_-]{8,64}$/.test(clientMessageId))) {
+		throw new ValidationError('clientMessageId must be 8 to 64 letters, digits, dashes or underscores');
+	}
 	if (typeof message !== 'string' || message.length > MAX_MESSAGE_LENGTH) {
 		throw new ValidationError(`Message must not exceed ${MAX_MESSAGE_LENGTH} characters`);
 	}
@@ -33,13 +36,13 @@ export function validateMessageInput({ message = '', type = 'text', attachments 
 // Route-level shape check only: the type is checked by the service after membership, so non-members can't probe it.
 export function validateUserMessageBody(body = {}) {
 	if (!body || typeof body !== 'object') throw new ValidationError('Request body must be an object');
-	const { message = '', type = 'text', attachments = [], replyTo, mentions = [] } = body;
+	const { message = '', type = 'text', attachments = [], replyTo, mentions = [], clientMessageId } = body;
 	if (typeof message !== 'string' || message.length > MAX_MESSAGE_LENGTH) {
 		throw new ValidationError(`Message must not exceed ${MAX_MESSAGE_LENGTH} characters`);
 	}
 	if (!Array.isArray(attachments)) throw new ValidationError('Attachments must be an array');
 	if (!Array.isArray(mentions)) throw new ValidationError('Mentions must be an array');
-	return { message, type, attachments, replyTo, mentions };
+	return { message, type, attachments, replyTo, mentions, clientMessageId };
 }
 
 export function validatePagination({ page = 1, limit = 30 }) {

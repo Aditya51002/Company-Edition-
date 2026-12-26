@@ -171,6 +171,18 @@ Existing users get a login ID equal to their lowercased username. The script
 prints any login IDs it had to change. Everyone must **sign in again** after
 the deploy, because old tokens are no longer accepted.
 
+## Making old messages searchable
+
+New messages are indexed by the running server. For messages written before that, start the AI
+service and the new server once, then run from `Server/`:
+
+```bash
+node scripts/backfill-message-index.js --dry-run   # counts per group, changes nothing
+node scripts/backfill-message-index.js
+```
+
+It is safe to stop and to run again.
+
 ## URLs used by the app
 
 `Client/.env` points the browser to the backend:

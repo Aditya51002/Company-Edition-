@@ -79,6 +79,12 @@ const messageSchema = new Schema(
 		},
 		attachments: { type: [attachmentSchema], default: [] },
 		replyTo: { type: Schema.Types.ObjectId, ref: 'Message', default: null },
+		// Made by the sender's app, so a send repeated after a lost reply is stored once.
+		clientMessageId: { type: String },
+		// Search index: set while a text message waits, replaced by indexedAt. senderRole is the group role when it was sent.
+		indexPending: { type: Boolean },
+		indexedAt: { type: Date },
+		senderRole: { type: String },
 		mentions: { type: [mentionSchema], default: [] },
 		reactions: { type: [reactionSchema], default: [] },
 		readBy: { type: [readReceiptSchema], default: [] },
@@ -91,9 +97,13 @@ const messageSchema = new Schema(
 	{ timestamps: true, strict: true, toJSON: { virtuals: true }, toObject: { virtuals: true } }
 );
 
-messageSchema.index({ orgId: 1, group: 1, createdAt: -1 });
+messageSchema.index({ orgId: 1, group: 1, createdAt: -1, _id: -1 }); // _id: pages and indexing sort on both
 messageSchema.index({ sender: 1, createdAt: -1 });
 messageSchema.index({ replyTo: 1 });
+// Messages without the id (old ones, and server-made ones) are left out.
+messageSchema.index({ orgId: 1, group: 1, sender: 1, clientMessageId: 1 }, { unique: true, partialFilterExpression: { clientMessageId: { $type: 'string' } } });
+
+messageSchema.index({ createdAt: 1, _id: 1 }, { partialFilterExpression: { indexPending: true } });
 
 messageSchema.plugin(requireOrgFilter);
 

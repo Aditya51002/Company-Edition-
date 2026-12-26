@@ -23,6 +23,7 @@ def _make_collection_info(
             ),
             "documentId": SimpleNamespace(data_type="keyword", params=None),
             "orgId": SimpleNamespace(data_type="keyword", params=None),
+            "sourceType": SimpleNamespace(data_type="keyword", params=None),
         }
     return SimpleNamespace(
         config=SimpleNamespace(
@@ -102,7 +103,7 @@ class QdrantStoreTests(unittest.TestCase):
         client = FakeClient()
         qdrant_store.initialize_qdrant(client)
 
-        self.assertEqual([item["field_name"] for item in client.created], ["documentId", "orgId"])
+        self.assertEqual([item["field_name"] for item in client.created], ["documentId", "orgId", "sourceType"])
         self.assertEqual(client.created[0]["field_schema"], models.PayloadSchemaType.KEYWORD)
         self.assertTrue(client.created[0]["wait"])
 

@@ -16,6 +16,8 @@ TENANT_FIELD = "groupId"
 # Company scope. Normal keyword index; groupId stays the is_tenant index.
 ORG_FIELD = "orgId"
 DOCUMENT_FIELD = "documentId"
+# "message" for chat messages; document points carry "document" (the oldest ones nothing).
+SOURCE_FIELD = "sourceType"
 BATCH_SIZE = 64
 
 
@@ -122,7 +124,7 @@ def ensure_payload_indexes(client: QdrantClient | None = None) -> None:
                 f"Failed to create tenant payload index '{TENANT_FIELD}' on '{collection_name}': {exc}"
             ) from exc
 
-    for field_name in (DOCUMENT_FIELD, ORG_FIELD):
+    for field_name in (DOCUMENT_FIELD, ORG_FIELD, SOURCE_FIELD):
         if payload_schema.get(field_name) is not None:
             continue
         try:
@@ -164,6 +166,7 @@ def validate_collection(client: QdrantClient | None = None) -> None:
     _validate_keyword_index(payload_schema, TENANT_FIELD, collection_name, require_tenant=True)
     _validate_keyword_index(payload_schema, DOCUMENT_FIELD, collection_name, require_tenant=False)
     _validate_keyword_index(payload_schema, ORG_FIELD, collection_name, require_tenant=False)
+    _validate_keyword_index(payload_schema, SOURCE_FIELD, collection_name, require_tenant=False)
 
 
 def initialize_qdrant(client: QdrantClient | None = None) -> None:
@@ -323,18 +326,39 @@ def delete_document_vectors(*, org_id: str, group_id: str, document_id: str) -> 
         _classify_qdrant_error(exc, "Qdrant document deletion failed")
 
 
-def search_group_chunks(
-    *, org_id: str, group_id: str, query_vector: list[float], limit: int, score_threshold: float
-) -> list[dict[str, Any]]:
+def _is_message() -> models.FieldCondition:
+    return models.FieldCondition(key=SOURCE_FIELD, match=models.MatchValue(value="message"))
+
+
+def upsert_messages(*, org_id: str, group_id: str, items: list[dict[str, Any]], embeddings: list[list[float]]) -> None:
     if not org_id or not group_id:
-        raise ValueError("org_id and group_id are required for tenant-scoped retrieval")
+        raise ValueError("org_id and group_id are required for vector insertion")
+    if len(items) != len(embeddings):
+        raise ValueError("Message and embedding counts do not match")
+    _, _, collection_name = _require_qdrant_settings()
+    points = [
+        models.PointStruct(
+            # One point per message: indexing it again replaces it.
+            id=str(uuid.uuid5(uuid.NAMESPACE_URL, f"collix:message:{org_id}:{group_id}:{item['messageId']}")),
+            vector=_validate_vector(vector),
+            payload={**item, "orgId": str(org_id), "groupId": str(group_id), "sourceType": "message"},
+        )
+        for item, vector in zip(items, embeddings)
+    ]
+    try:
+        get_qdrant_client().upsert(collection_name=collection_name, points=points, wait=True)
+    except Exception as exc:
+        _classify_qdrant_error(exc, "Qdrant message upsert failed")
+
+
+def _search(query_filter: models.Filter, query_vector: list[float], limit: int, score_threshold: float) -> list[dict[str, Any]]:
     _, _, collection_name = _require_qdrant_settings()
     try:
         client = get_qdrant_client()
         response = client.query_points(
             collection_name=collection_name,
             query=_validate_vector(query_vector),
-            query_filter=_tenant_document_filter(org_id, group_id),
+            query_filter=query_filter,
             limit=limit,
             score_threshold=score_threshold,
             with_payload=True,
@@ -347,3 +371,18 @@ def search_group_chunks(
         {"payload": point.payload or {}, "score": float(point.score)}
         for point in response.points
     ]
+
+
+def search_group_chunks(
+    *, org_id: str, group_id: str, query_vector: list[float], limit: int, score_threshold: float
+) -> list[dict[str, Any]]:
+    """Document chunks only: chat messages do not feed answers yet."""
+    scoped = _tenant_document_filter(org_id, group_id)
+    return _search(models.Filter(must=scoped.must, must_not=[_is_message()]), query_vector, limit, score_threshold)
+
+
+def search_group_messages(
+    *, org_id: str, group_id: str, query_vector: list[float], limit: int, score_threshold: float
+) -> list[dict[str, Any]]:
+    scoped = _tenant_document_filter(org_id, group_id)
+    return _search(models.Filter(must=[*scoped.must, _is_message()]), query_vector, limit, score_threshold)
