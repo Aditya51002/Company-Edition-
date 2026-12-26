@@ -8,6 +8,15 @@ import { getIO } from '../socket/index.js';
 import { NOTIFICATION_CATEGORIES, NOTIFICATION_PRIORITY, NOTIFICATION_STATUS, NOTIFICATION_TYPES } from '../constants/notificationCategories.js';
 import defaultLogger from '../utils/logger.js';
 import { fromParent } from '../models/plugins/requireOrgFilter.js';
+import { ValidationError } from '../utils/AppError.js';
+
+const CATEGORIES = Object.values(NOTIFICATION_CATEGORIES);
+const STATUSES = Object.values(NOTIFICATION_STATUS);
+
+function validateNotificationFilters({ category, status }) {
+	if (category && category !== 'all' && !CATEGORIES.includes(category)) throw new ValidationError('Unknown notification category');
+	if (status && !STATUSES.includes(status)) throw new ValidationError('Unknown notification status');
+}
 
 export function createNotificationService({ logger = defaultLogger } = {}) {
 	function emitSocketNotification(recipientId, event, data) {
@@ -165,11 +174,12 @@ export function createNotificationService({ logger = defaultLogger } = {}) {
 	}
 
 	async function listNotifications({ orgId, userId, category, status, page = 1, limit = 30 }) {
+		validateNotificationFilters({ category, status });
 		const pageNum = Math.max(1, parseInt(page, 10) || 1);
 		const limitNum = Math.max(1, Math.min(100, parseInt(limit, 10) || 30));
 
 		const query = { orgId, recipient: userId };
-		if (category) query.category = category;
+		if (category && category !== 'all') query.category = category;
 		if (status) query.status = status;
 
 		const [items, total, unreadCount] = await Promise.all([
@@ -216,8 +226,9 @@ export function createNotificationService({ logger = defaultLogger } = {}) {
 	}
 
 	async function markAllRead({ orgId, userId, category }) {
+		validateNotificationFilters({ category });
 		const query = { orgId, recipient: userId, status: NOTIFICATION_STATUS.UNREAD };
-		if (category) query.category = category;
+		if (category && category !== 'all') query.category = category;
 
 		await Notification.updateMany(query, {
 			$set: { status: NOTIFICATION_STATUS.READ, readAt: new Date() },

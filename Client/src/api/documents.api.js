@@ -1,10 +1,11 @@
 import axiosClient from './axiosClient';
 
 export const documentsApi = {
-  list: async (groupId) => {
-    if (!groupId) return [];
-    const response = await axiosClient.get(`/groups/${groupId}/documents`);
-    return response.data?.data?.documents || response.data?.data || response.data;
+  list: async (groupId, { before } = {}) => {
+    const empty = { documents: [], pagination: { hasNextPage: false } };
+    if (!groupId) return empty;
+    const response = await axiosClient.get(`/groups/${groupId}/documents`, { params: { before } });
+    return response.data?.data || empty;
   },
 
   upload: async ({ groupId, files, onProgress }) => {

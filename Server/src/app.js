@@ -12,6 +12,7 @@ import notificationRoutes from './routes/notification.routes.js';
 import orgRoutes from './routes/org.routes.js';
 import departmentRoutes from './routes/department.routes.js';
 import errorMiddleware from './middleware/error.middleware.js';
+import { AuthorizationError } from './utils/AppError.js';
 
 const app = express();
 if (trustProxyHops()) app.set('trust proxy', trustProxyHops());
@@ -23,7 +24,7 @@ app.use(
 			if (!origin || allowedOrigins.includes(origin.replace(/\/+$/, ''))) {
 				return callback(null, true);
 			}
-			return callback(new Error(`Origin ${origin} not allowed by CORS`));
+			return callback(new AuthorizationError('This origin is not allowed'));
 		},
 		credentials: true,
 	})

@@ -35,3 +35,8 @@ test('parseEmployeeCsv rejects an email over 254 characters without running the 
   assert.ok(rows[0].errors.includes('Invalid email'));
   assert.ok(performance.now() - started < 100);
 });
+
+test('toCsv neutralizes spreadsheet formulas but preserves password credentials', () => {
+  const csv = toCsv([['name', 'temporaryPassword', 'email'], ['=1+1', '=PasswordValue', '@example.test']]);
+  assert.equal(csv, "name,temporaryPassword,email\r\n'=1+1,=PasswordValue,'@example.test\r\n");
+});

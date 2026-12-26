@@ -21,6 +21,7 @@ export default function GroupDetailsPanel({
   group,
   onCollapse,
   documents = [],
+  hasMoreDocuments = false,
   members = [],
   onOpenDocuments,
 }) {
@@ -32,6 +33,7 @@ export default function GroupDetailsPanel({
   const description = group?.description || 'No description provided.';
   const memberCount = (members && members.length) || group?.memberCount || 0;
   const docCount = documents.length;
+  const docCountLabel = hasMoreDocuments ? `${docCount}+` : docCount;
   const visibility = { org: 'COMPANY-WIDE', department: 'DEPARTMENT' }[group?.visibility] || 'PRIVATE';
   const aiDomain = group?.aiConfiguration?.workspaceDomain || 'general';
   const aiPersona = group?.aiConfiguration?.persona || 'mentor';
@@ -104,7 +106,7 @@ export default function GroupDetailsPanel({
                   </span>
                 </div>
                 <div className="mt-1 text-xs uppercase tracking-[0.06em] text-secondaryText leading-relaxed">{description}</div>
-                <div className="mt-2 text-xs text-secondaryText font-bold">{memberCount} Members • {docCount} Documents</div>
+                <div className="mt-2 text-xs text-secondaryText font-bold">{memberCount} Members • {docCountLabel} Documents</div>
                 <div className="mt-1 text-xs text-secondaryText">Created • {group?.createdAt ? formatDate(group.createdAt) : 'Recently'}</div>
               </div>
             </div>
@@ -117,7 +119,7 @@ export default function GroupDetailsPanel({
                 <span>Shared Documents</span>
               </div>
               <span className="border border-groupBlue/70 bg-groupBlue/10 px-1.5 py-0.5 text-[10px] font-black text-groupBlue">
-                {docCount}
+                {docCountLabel}
               </span>
             </div>
 
@@ -137,7 +139,7 @@ export default function GroupDetailsPanel({
                 {documents.slice(0, 6).map((document) => {
                   const DocumentIcon = getDocumentIcon(document);
                   const indexing = getDocumentStatusPresentation(document.processingStatus || document.status);
-                  const fileUrl = Boolean(document.groupId); // a signed URL is fetched on click
+                  const fileUrl = Boolean(document.groupId) && !document.deletionPending; // a signed URL is fetched on click
                   const StatusIcon = indexing.Icon;
 
                   return (

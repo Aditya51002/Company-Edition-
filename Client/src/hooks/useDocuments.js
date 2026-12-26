@@ -16,6 +16,10 @@ export function useDocuments(groupId) {
   const [error, setError] = useState(null);
   const [uploadProgressMap, setUploadProgressMap] = useState({});
   const [ariaAnnouncement, setAriaAnnouncement] = useState('');
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const groupIdRef = useRef(groupId);
+  groupIdRef.current = groupId;
 
   const previousStatusMapRef = useRef(new Map());
 
@@ -27,6 +31,7 @@ export function useDocuments(groupId) {
   const fetchDocuments = useCallback(async () => {
     if (!groupId) {
       setDocuments([]);
+      setHasMore(false);
       setLoading(false);
       return;
     }
@@ -34,8 +39,9 @@ export function useDocuments(groupId) {
     setLoading(true);
     setError(null);
     try {
-      const docs = await documentsApi.list(groupId);
-      const items = Array.isArray(docs) ? docs : [];
+      const result = await documentsApi.list(groupId);
+      const items = Array.isArray(result.documents) ? result.documents : [];
+      setHasMore(Boolean(result.pagination?.hasNextPage));
       setDocuments(items);
 
       // Track initial statuses
@@ -52,6 +58,26 @@ export function useDocuments(groupId) {
       setLoading(false);
     }
   }, [groupId]);
+
+  const loadMoreDocuments = useCallback(async () => {
+    if (!groupId || !hasMore || loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const oldest = Math.min(...documents.filter((doc) => !doc.isOptimistic).map((doc) => Date.parse(doc.uploadedAt)));
+      const result = await documentsApi.list(groupId, { before: Number.isFinite(oldest) ? new Date(oldest).toISOString() : undefined });
+      if (groupIdRef.current !== groupId) return;
+      const items = Array.isArray(result.documents) ? result.documents : [];
+      setDocuments((current) => {
+        const existing = new Set(current.map((doc) => doc.id));
+        return [...current, ...items.filter((doc) => !existing.has(doc.id))];
+      });
+      setHasMore(Boolean(result.pagination?.hasNextPage));
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Could not load more documents');
+    } finally {
+      setLoadingMore(false);
+    }
+  }, [documents, groupId, hasMore, loadingMore]);
 
   useEffect(() => {
     fetchDocuments();
@@ -184,19 +210,19 @@ export function useDocuments(groupId) {
       const targetDoc = documents.find((d) => d.id === documentId);
       const docName = targetDoc?.originalName || targetDoc?.name || 'Document';
 
-      // Immutable optimistic removal
-      setDocuments((current) => current.filter((d) => d.id !== documentId));
-
       try {
-        await documentsApi.remove(documentId);
-        toast.success(`Deleted "${docName}"`);
-        announce(`Deleted ${docName}`);
+        const result = await documentsApi.remove(documentId);
+        if (result?.data?.deletionPending || result?.deletionPending) {
+          setDocuments((current) => current.map((doc) => doc.id === documentId ? { ...doc, deletionPending: true, status: 'deletion_pending' } : doc));
+          toast('File deletion is still in progress. Collix will retry automatically.');
+          announce(`Deletion of ${docName} is still in progress`);
+        } else {
+          setDocuments((current) => current.filter((d) => d.id !== documentId));
+          toast.success(`Deleted "${docName}"`);
+          announce(`Deleted ${docName}`);
+        }
       } catch (err) {
         logger.error('Failed to delete document', { documentId, error: err.message });
-        // Rollback immutably if targetDoc exists
-        if (targetDoc) {
-          setDocuments((current) => [targetDoc, ...current]);
-        }
         const message = err.response?.data?.message || err.message || 'Failed to delete document';
         toast.error(message);
         announce(`Failed to delete ${docName}`);
@@ -259,6 +285,7 @@ export function useDocuments(groupId) {
               ...doc,
               status: nextStatus,
               processingStatus: nextStatus,
+              deletionPending: payload.deletionPending ?? doc.deletionPending,
               metadata: { ...(doc.metadata || {}), ...(payload.metadata || {}) },
             };
 
@@ -334,15 +361,20 @@ export function useDocuments(groupId) {
 
     const intervalId = setInterval(async () => {
       try {
-        const latestDocs = await documentsApi.list(groupId);
+        const latestResult = await documentsApi.list(groupId);
+        const latestDocs = latestResult.documents;
         if (Array.isArray(latestDocs)) {
           setDocuments((current) => {
             const tempItems = current.filter((d) => d.isOptimistic);
             const latestIds = new Set(latestDocs.map((d) => d.id));
             const remainingTemp = tempItems.filter((t) => !latestIds.has(t.id));
+            // Keep only what is older than page 1; anything newer that is missing from it was deleted.
+            const oldest = new Date(latestDocs.at(-1)?.uploadedAt || 0);
+            const loadedOlderPages = latestResult.pagination?.hasNextPage
+              ? current.filter((doc) => !doc.isOptimistic && !latestIds.has(doc.id) && new Date(doc.uploadedAt) <= oldest)
+              : [];
 
-            // Merge non-optimistic latestDocs with remaining temp items
-            return [...remainingTemp, ...latestDocs];
+            return [...remainingTemp, ...latestDocs, ...loadedOlderPages];
           });
         }
       } catch (err) {
@@ -361,6 +393,9 @@ export function useDocuments(groupId) {
     ariaAnnouncement,
     uploadDocuments,
     deleteDocument,
+    hasMore,
+    loadingMore,
+    loadMoreDocuments,
     refetchDocuments: fetchDocuments,
   };
 }

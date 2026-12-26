@@ -13,4 +13,3 @@ async function connectDatabase() {
 }
 
 export default connectDatabase;
-// TODO: implement\n

@@ -208,7 +208,7 @@ export function createGroupService({ logger = defaultLogger } = {}) {
 		eventBus.publish('MEMBER_LEFT', { orgId: idString(orgId), groupId: idString(groupId), userId: idString(userId), userName: await userName(orgId, userId) });
 	}
 
-	async function listMembers({ orgId, groupId, requesterId }) {
+	async function listMembers({ orgId, groupId, requesterId, orgRole }) {
 		await verifyMemberAccess({ orgId, groupId, userId: requesterId });
 		const members = await GroupMember.find({ orgId, group: groupId, banned: false })
 			.populate(fromParent('user', 'name username loginId email presence accountStatus'))
@@ -229,16 +229,16 @@ export function createGroupService({ logger = defaultLogger } = {}) {
 					name: m.user.accountStatus === 'deactivated' ? `${m.user.name} (deactivated)` : m.user.name,
 					username: m.user.username,
 					loginId: m.user.loginId,
-					email: m.user.email,
+					...((isOrgAdmin(orgRole) || uId === idString(requesterId)) && m.user.email ? { email: m.user.email } : {}),
 					presence: liveStatus,
 				} : null,
 			};
 		});
 	}
 
-	async function getGroupSummary({ orgId, groupId, requesterId }) {
+	async function getGroupSummary({ orgId, groupId, requesterId, orgRole }) {
 		const group = await requireOrgGroup(orgId, groupId);
-		const members = await listMembers({ orgId, groupId, requesterId });
+		const members = await listMembers({ orgId, groupId, requesterId, orgRole });
 		const [{ memberCount, documentCount }] = await withCounts(orgId, [group]);
 		return { group, memberCount, documentCount, members };
 	}

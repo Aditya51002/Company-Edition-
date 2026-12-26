@@ -46,7 +46,7 @@ const logout = asyncHandler(async (req, res) => {
 
 const search = asyncHandler(async (req, res) => {
 	const { q, groupId } = req.query;
-	const users = await searchUsers({ orgId: req.auth.orgId, query: q, currentUserId: req.user._id, groupId });
+	const users = await searchUsers({ orgId: req.auth.orgId, query: q, currentUserId: req.user._id, orgRole: req.auth.orgRole, groupId });
 	return success(res, { message: 'Users fetched successfully', data: { users: users.map(toRealtimeUserDto) } });
 });
 

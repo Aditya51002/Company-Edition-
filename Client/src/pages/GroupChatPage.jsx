@@ -42,6 +42,9 @@ function GroupChatPage() {
     ariaAnnouncement,
     uploadDocuments,
     deleteDocument,
+    hasMore: hasMoreDocuments,
+    loadingMore: loadingMoreDocuments,
+    loadMoreDocuments,
     refetchDocuments,
   } = useDocuments(groupId);
 
@@ -303,6 +306,7 @@ function GroupChatPage() {
               onCollapse={() => setDetailsCollapsed(true)}
               loading={loading}
               documents={documents}
+              hasMoreDocuments={hasMoreDocuments}
               members={members}
               onOpenDocuments={() => setIsDocumentsModalOpen(true)}
             />
@@ -410,6 +414,9 @@ function GroupChatPage() {
               uploadProgressMap={uploadProgressMap}
               onDeleteDocument={deleteDocument}
               onRetry={refetchDocuments}
+              hasMore={hasMoreDocuments}
+              loadingMore={loadingMoreDocuments}
+              onLoadMore={loadMoreDocuments}
               enableControls
             />
           </div>

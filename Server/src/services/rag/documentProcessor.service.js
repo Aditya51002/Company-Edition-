@@ -30,6 +30,9 @@ function broadcastDocumentStatus({ documentId, groupId, status, metadata = {}, e
 	}
 }
 
+// A file waiting to be deleted is gone as far as indexing is concerned.
+const NOT_DELETING = { deletionPending: { $ne: true } };
+
 // What an ai-service refusal means: wait, give up at once, or try again.
 function ingestError(status, text) {
 	let detail;
@@ -75,7 +78,7 @@ export function createDocumentProcessor({ queue = queueProvider, provider = stor
 	async function processDocument(documentId, orgId, { lastTry = true, canWait = false } = {}) {
 		if (!documentId || !orgId) return null;
 
-		const document = await Document.findOne({ _id: documentId, orgId });
+		const document = await Document.findOne({ _id: documentId, orgId, ...NOT_DELETING });
 		if (!document) {
 			logger.warn('Document not found for processing', { documentId });
 			return null;
@@ -116,7 +119,7 @@ export function createDocumentProcessor({ queue = queueProvider, provider = stor
 			const result = await resp.json();
 
 			// Deleted while it was being processed: what was just indexed must go.
-			if (!(await Document.findOne({ _id: documentId, orgId }))) {
+			if (!(await Document.findOne({ _id: documentId, orgId, ...NOT_DELETING }))) {
 				await removeSearchData(document);
 				return null;
 			}
@@ -153,7 +156,7 @@ export function createDocumentProcessor({ queue = queueProvider, provider = stor
 			return document;
 		} catch (error) {
 			// Deleted while it was failing: nothing to retry or report, only search data to remove.
-			if (!(await Document.findOne({ _id: documentId, orgId }))) {
+			if (!(await Document.findOne({ _id: documentId, orgId, ...NOT_DELETING }))) {
 				await removeSearchData(document);
 				return null;
 			}
@@ -205,7 +208,7 @@ export function createDocumentProcessor({ queue = queueProvider, provider = stor
 			key: orgId.toString(),
 			run: async (attempt) => {
 				const updatedDoc = await Document.findOneAndUpdate(
-					{ _id: documentId, orgId },
+					{ _id: documentId, orgId, ...NOT_DELETING },
 					{ processingStatus: DOCUMENT_PROCESSING_STATUS.QUEUED },
 					{ new: true }
 				);
@@ -223,7 +226,7 @@ export function createDocumentProcessor({ queue = queueProvider, provider = stor
 
 	// The queue lives in memory: after a restart, pick up every file that was not finished.
 	async function resumePending() {
-		const documents = await Document.find({ processingStatus: { $in: UNFINISHED } })
+		const documents = await Document.find({ processingStatus: { $in: UNFINISHED }, ...NOT_DELETING })
 			.setOptions({ skipOrgFilter: true }) // every company's files
 			.sort({ uploadedAt: 1 })
 			.select('_id orgId')
