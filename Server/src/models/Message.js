@@ -97,7 +97,7 @@ const messageSchema = new Schema(
 	{ timestamps: true, strict: true, toJSON: { virtuals: true }, toObject: { virtuals: true } }
 );
 
-messageSchema.index({ orgId: 1, group: 1, createdAt: -1 });
+messageSchema.index({ orgId: 1, group: 1, createdAt: -1, _id: -1 }); // _id: pages and indexing sort on both
 messageSchema.index({ sender: 1, createdAt: -1 });
 messageSchema.index({ replyTo: 1 });
 // Messages without the id (old ones, and server-made ones) are left out.

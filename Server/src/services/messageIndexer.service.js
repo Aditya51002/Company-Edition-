@@ -8,6 +8,8 @@ const AROUND = 2; // messages of context on each side
 // Sends messages marked indexPending to the ai-service. The mark lives in MongoDB, so a failure or restart loses nothing.
 // Chat never waits for this. One batch at a time.
 // shortcut: every server instance sweeps on its own (same result, repeated work), use one worker when there are several.
+const REJECT_LIMIT = 5; // this many refusing groups means the service is at fault, not their text
+
 export function createMessageIndexer({ batchSize = 16, delayMs = 2000, sweepMs = 30_000, logger = defaultLogger } = {}) {
 	assertLogger(logger);
 	let started = false;
@@ -61,7 +63,7 @@ export function createMessageIndexer({ batchSize = 16, delayMs = 2000, sweepMs =
 				body: JSON.stringify({ orgId: String(next.orgId), groupId: String(next.group), messages }),
 				signal: AbortSignal.timeout(60_000),
 			});
-			if (response.status === 400 || response.status === 422) {
+			if ([400, 422, 500].includes(response.status) && rejected.length < REJECT_LIMIT) {
 				// Something about this group's text: leave it waiting and carry on with the others.
 				logger.error('The AI service rejected a batch of messages', { status: response.status, groupId: String(next.group) });
 				rejected.push(next.group);

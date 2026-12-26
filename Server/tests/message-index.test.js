@@ -134,9 +134,12 @@ test('while the AI service is down chat works, and a restart loses nothing', asy
 test('a group the AI service rejects does not hold back the others', async () => {
 	await say(A, 'rejected');
 	await say(A, 'accepted', { groupId: A.otherGroupId });
-	await aiReplies((body) => (body.groupId === A.groupId ? 422 : 200), async () => { await messageIndexer.run(); });
-	assert.equal(await pending(), 1);
-	assert.equal(await Message.countDocuments({ orgId: A.orgId, group: A.otherGroupId, indexedAt: { $ne: null } }), 1);
+	for (const status of [422, 500]) {
+		await Message.updateMany({ orgId: A.orgId }, { $set: { indexPending: true }, $unset: { indexedAt: 1 } });
+		await aiReplies((body) => (body.groupId === A.groupId ? status : 200), async () => { await messageIndexer.run(); });
+		assert.equal(await pending(), 1, String(status));
+		assert.equal(await Message.countDocuments({ orgId: A.orgId, group: A.otherGroupId, indexedAt: { $ne: null } }), 1, String(status));
+	}
 });
 
 test('a started indexer picks new messages up by itself and never sends a repeat twice', async () => {
@@ -171,4 +174,21 @@ test('many messages with the same time are all indexed', { timeout: 10_000 }, as
 	await createMessageIndexer({ batchSize: 3 }).run();
 	assert.equal(await pending(), 0);
 	assert.equal(new Set(sentIds()).size, 30);
+});
+
+test('a batch reads about a batch from MongoDB, not the whole group', async () => {
+	const rows = Array.from({ length: 600 }, (_, i) => ({ orgId: A.orgId, group: A.groupId, sender: A.userId, message: `m${i}`, createdAt: new Date(2025, 0, 1, 0, i) }));
+	await Message.insertMany(rows, { timestamps: false });
+	await Message.updateMany({ orgId: A.orgId, message: 'm300' }, { $set: { indexPending: true } });
+	const db = Message.db.db;
+	await db.command({ profile: 2 });
+	try {
+		await messageIndexer.run();
+	} finally {
+		await db.command({ profile: 0 });
+	}
+	const reads = await db.collection('system.profile').find({ op: 'query', ns: `${db.databaseName}.messages` }).toArray();
+	assert.ok(reads.length >= 3);
+	for (const read of reads) assert.ok(read.docsExamined <= 40, `read ${read.docsExamined} messages`);
+	assert.equal(await pending(), 0);
 });

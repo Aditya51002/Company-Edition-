@@ -122,5 +122,5 @@ points afterward.
 - `POST /ingest` — authenticated backend ingestion
 - `POST /ask` — authenticated backend RAG query; JSON or SSE
 - `POST /delete-document` — authenticated scoped vector deletion
-- `POST /index-messages` — authenticated chat message indexing: `orgId`, `groupId`, up to 64 `messages`, each with `messageId`, `senderName`, `senderRole`, `sentAt`, `text` and up to two `before`/`after` lines (`senderName`, `text`). Answers 503 `BUSY` while another batch runs. Points carry `sourceType: "message"` and are left out of document search
+- `POST /index-messages` — authenticated chat message indexing: `orgId`, `groupId`, up to 64 `messages`, each with `messageId`, `senderName`, `senderRole`, `sentAt`, `text` and up to two `before`/`after` lines (`senderName`, `text`). Answers 503 `BUSY` while another batch or a document is being processed. Points carry `sourceType: "message"` and are left out of document search
 - `POST /workspace-prompt` — authenticated backend persona generation

@@ -13,8 +13,10 @@ messages such as "yes, Friday" mean little on their own.
   the model reads only the first 256 tokens.
 - **Same Qdrant collection as documents**, told apart by `sourceType`. Every read and write
   filters by company and group. Document search excludes messages, so answers do not change yet.
-- **Own thread and model copy** in the AI service, so documents and questions never wait in line
-  behind messages.
+- **Own thread and model copy** in the AI service. That alone was not enough: measured on 16
+  cores, nonstop indexing took 32 document chunks from 0.8 to 1.3 s and a question's search
+  from 10 to 65 ms. So message batches are refused while a document is being processed. The
+  cost to a question is small next to the model's answer time.
 - Only text messages typed by people. AI answers would be quoted back to the AI.
 
 **Payload fields.** `orgId`, `groupId`, `sourceType` (`"message"`), `messageId`, `senderName`,
@@ -23,6 +25,8 @@ messages such as "yes, Friday" mean little on their own.
 **Trade-offs.** The extra model copy takes more memory. Indexing still shares the processor.
 Each message is embedded about three times. Every server instance sweeps on its own.
 Message text is now stored in Qdrant as well as in MongoDB.
+Steady uploads delay indexing. Waiting messages are taken oldest first, so during a backfill
+new messages become searchable only after the older ones.
 
 **Revisit when** there are several server instances, or messages can be edited or deleted
 (their points must then change too).

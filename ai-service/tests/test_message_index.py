@@ -6,7 +6,7 @@ from unittest.mock import patch
 import httpx
 from qdrant_client import QdrantClient, models
 
-from app import message_index, qdrant_store
+from app import message_index, qdrant_store, rag_store
 from app.config import settings
 from app.main import app
 
@@ -90,6 +90,12 @@ class MessageIndexTests(unittest.TestCase):
         with patch.object(message_index, "_busy", True):
             reply = self.post({"orgId": "o1", "groupId": "g1", "messages": [_item("m1", "hi")]})
         self.assertEqual((reply.status_code, reply.json()["detail"]), (503, {"code": "BUSY"}))
+
+    def test_documents_come_first(self):
+        with patch.object(rag_store, "_active", {"d1"}):
+            reply = self.post({"orgId": "o1", "groupId": "g1", "messages": [_item("m1", "hi")]})
+        self.assertEqual(reply.status_code, 503)
+        self.assertEqual(self.embedded, [])
 
 
 if __name__ == "__main__":

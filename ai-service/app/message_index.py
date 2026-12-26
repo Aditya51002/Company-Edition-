@@ -1,8 +1,9 @@
-"""Indexes chat messages for search. It has its own thread and model copy, so documents and questions never wait for it."""
+"""Indexes chat messages for search, on its own thread and model copy. Documents come first: both need the processor."""
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 
+from app import rag_store
 from app.qdrant_store import upsert_messages
 from app.rag_store import IngestBusy, _check_dimensions, _model
 
@@ -46,7 +47,7 @@ def _index(org_id: str, group_id: str, messages: list[dict]) -> None:
 
 async def index_messages(org_id: str, group_id: str, messages: list[dict]) -> int:
     global _busy
-    if _busy:
+    if _busy or rag_store._active:  # while a file is processed, messages wait
         raise IngestBusy()
     _busy = True
 
