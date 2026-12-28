@@ -21,3 +21,12 @@
 **Trade-offs.** Transactions need MongoDB as a replica set, which MongoDB Cloud always is. On a single plain server replacing fails and changes nothing; there is no fallback, because that could leave two halves.
 
 **No AI.** Decisions make no AI call and work while AI is off.
+
+## The screens
+
+- The text is always "Confirmed by Asha, from a message by Ravi". The person who wrote the message is not shown as the one who decided.
+- The browser keeps one list of records, sorted by the last change. News from the live connection and answers from the server go into the same list, and the newest copy of a record wins. So late news cannot undo a change.
+- The badge comes from the message itself, corrected by the records in that list. No extra request per message is needed.
+- After every join of the live room (also after a lost connection) the list is loaded again.
+- Buttons are hidden for people who may not use them, but the server checks every request.
+- An active decision has no "edit" button. A wording changes by replacing it, or by withdrawing it and marking the message again, so the history stays true.

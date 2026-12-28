@@ -1,4 +1,4 @@
-import { AlertCircle, RefreshCw, Smile, ThumbsUp } from 'lucide-react';
+import { AlertCircle, Gavel, RefreshCw, Smile, ThumbsUp } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import useAuth from '../../hooks/useAuth.jsx';
 import useSocket from '../../hooks/useSocket.jsx';
@@ -31,6 +31,8 @@ function MessageList({
   onRetry,
   documents = [],
   activeGroupKey,
+  isDecision,
+  onMarkDecision,
 }) {
   const { user: currentUser } = useAuth();
   const { socket, isConnected } = useSocket();
@@ -253,12 +255,17 @@ function MessageList({
                           <span className="text-[11px] font-bold uppercase tracking-[0.12em] text-secondaryText">
                             {formatTime(item.ts)}
                           </span>
+                          {isDecision(item) && (
+                            <span className="flex items-center gap-1 border border-warning px-1.5 py-0.5 text-[10px] font-black uppercase tracking-[0.1em] text-warning">
+                              <Gavel className="h-3 w-3" aria-hidden="true" /> Decision
+                            </span>
+                          )}
                           <ReadReceipt readBy={item.meta?.readBy || []} isOwnMessage={isOwnMessage} />
                         </div>
                         <div className="mt-1 inline-block max-w-[720px] border-2 border-border bg-[#11161f] px-3 py-2 text-sm leading-6 text-primaryText shadow-[4px_4px_0px_0px_#000]">
                           {item.message}
                         </div>
-                        <div className="mt-1 flex items-center gap-2 opacity-0 transition-opacity duration-175 group-hover:opacity-100 group-focus-within:opacity-100">
+                        <div className="mt-1 flex items-center gap-2 opacity-0 transition-opacity duration-175 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100">
                           <button
                             type="button"
                             className="flex h-7 w-7 items-center justify-center border border-border bg-background text-secondaryText"
@@ -271,6 +278,15 @@ function MessageList({
                           >
                             <Smile className="h-3.5 w-3.5" strokeWidth={2.25} />
                           </button>
+                          {onMarkDecision && item.meta?.canBeDecision && !isDecision(item) && (
+                            <button
+                              type="button"
+                              onClick={() => onMarkDecision(item)}
+                              className="flex h-7 items-center gap-1 border border-border bg-background px-2 text-xs font-bold text-secondaryText hover:text-primaryText"
+                            >
+                              <Gavel className="h-3.5 w-3.5" aria-hidden="true" /> Mark as decision
+                            </button>
+                          )}
                         </div>
                       </div>
                     </div>

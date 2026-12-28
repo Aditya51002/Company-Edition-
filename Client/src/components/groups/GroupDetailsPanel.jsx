@@ -4,6 +4,7 @@ import {
   Bot,
   Eye,
   FolderOpen,
+  Gavel,
   LogOut,
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
@@ -24,6 +25,8 @@ export default function GroupDetailsPanel({
   hasMoreDocuments = false,
   members = [],
   onOpenDocuments,
+  decisions,
+  onOpenDecisions,
 }) {
   const [showAiSettings, setShowAiSettings] = useState(false);
   const [leaving, setLeaving] = useState(false);
@@ -183,6 +186,24 @@ export default function GroupDetailsPanel({
               className="mt-3 w-full border-t border-border/60 pt-2 text-left text-[10px] font-black uppercase tracking-[0.14em] text-groupBlue transition-colors hover:text-primaryText"
             >
               View All →
+            </button>
+          </section>
+
+          <section className="border-2 border-border bg-[#0f131b] p-3" aria-label="Current decisions">
+            <div className="flex items-center gap-1.5 text-xs font-black uppercase tracking-[0.12em] text-groupBlue">
+              <Gavel className="h-4 w-4" strokeWidth={2.25} aria-hidden="true" />
+              <span>Decisions</span>
+            </div>
+            <ul className="mt-2 space-y-1.5 text-xs text-primaryText">
+              {decisions.active.slice(0, 3).map(({ id, statement }) => <li key={id} className="line-clamp-2 border-l-2 border-groupBlue pl-2 [overflow-wrap:anywhere]">{statement}</li>)}
+            </ul>
+            {!decisions.active.length && <p className="text-xs text-secondaryText">{decisions.error || (decisions.loading ? 'Loading decisions...' : 'No current decision')}</p>}
+            <button
+              type="button"
+              onClick={onOpenDecisions}
+              className="mt-3 w-full border-t border-border/60 pt-2 text-left text-[10px] font-black uppercase tracking-[0.14em] text-groupBlue transition-colors hover:text-primaryText"
+            >
+              View all decisions →
             </button>
           </section>
 
