@@ -108,14 +108,26 @@ export function createMessageService({ indexer, logger = defaultLogger } = {}) {
 			.limit(safeLimit)
 			.populate(fromParent('sender', 'name username avatar'))
 			.lean();
-		// Messages that did not record a role when sent get the sender's role of today.
-		const unknown = items.filter((item) => item.sender && !item.senderRole);
-		if (unknown.length) {
-			const members = await GroupMember.find({ orgId, group: groupId, user: { $in: unknown.map((item) => item.sender._id) } }).select('user role').lean();
-			const roles = new Map(members.map((member) => [String(member.user), member.role]));
-			for (const item of unknown) item.senderRole = roles.get(String(item.sender._id));
-		}
+		await addCurrentRoles(orgId, groupId, items);
 		return items.reverse();
+	}
+
+	// Messages that did not record a role when sent get the sender's role of today.
+	async function addCurrentRoles(orgId, groupId, items) {
+		const unknown = items.filter((item) => item.sender && !item.senderRole);
+		if (!unknown.length) return;
+		const members = await GroupMember.find({ orgId, group: groupId, user: { $in: unknown.map((item) => item.sender._id) } }).select('user role').lean();
+		const roles = new Map(members.map((member) => [String(member.user), member.role]));
+		for (const item of unknown) item.senderRole = roles.get(String(item.sender._id));
+	}
+
+	// Who really sent these, what they typed and when. Ids that name no message of this group are simply absent.
+	async function findSources({ orgId, groupId, messageIds }) {
+		const ids = messageIds.filter((id) => /^[a-f0-9]{24}$/i.test(id));
+		const items = await Message.find({ orgId, group: groupId, _id: { $in: ids }, type: 'text', deleted: false, askedAi: { $ne: true } })
+			.populate(fromParent('sender', 'name username')).lean();
+		await addCurrentRoles(orgId, groupId, items);
+		return new Map(items.map((item) => [String(item._id), item]));
 	}
 
 	async function listMessages({ orgId, groupId, requesterId, page = DEFAULT_PAGE, limit = DEFAULT_PAGE_SIZE }) {
@@ -128,6 +140,20 @@ export function createMessageService({ indexer, logger = defaultLogger } = {}) {
 			Message.countDocuments(filter),
 		]);
 		return { items: items.reverse(), ...pagination, total, totalPages: Math.ceil(total / pagination.limit), hasNextPage: pagination.page * pagination.limit < total };
+	}
+
+	// One message with a few on each side, so an old one can be opened without loading everything since.
+	async function getMessageContext({ orgId, groupId, messageId, requesterId, around = 5 }) {
+		await requireMembership(orgId, groupId, requesterId);
+		const target = await Message.findOne({ _id: messageId, orgId, group: groupId, deleted: false }).select('createdAt').lean();
+		if (!target) throw new NotFoundError('Message');
+		const { createdAt, _id } = target;
+		// By time and then id: many messages can share one time.
+		const load = (side, idSide, order, limit) => Message.find({ orgId, group: groupId, deleted: false, $or: [{ createdAt: { [side]: createdAt } }, { createdAt, _id: { [idSide]: _id } }] })
+			.sort({ createdAt: order, _id: order }).limit(limit)
+			.populate(fromParent('sender', 'name username loginId avatar presence accountStatus')).lean();
+		const [earlier, later] = await Promise.all([load('$lt', '$lt', -1, around), load('$gt', '$gte', 1, around + 1)]);
+		return [...earlier.reverse(), ...later];
 	}
 
 	async function markMessageRead({ orgId, groupId, messageId, userId }) {
@@ -151,7 +177,7 @@ export function createMessageService({ indexer, logger = defaultLogger } = {}) {
 		return message;
 	}
 
-	return { createSystemMessage, createUserMessage, findAskedQuestion, getRecentConversation, listMessages, markMessageRead, requireMembership };
+	return { createSystemMessage, createUserMessage, findAskedQuestion, findSources, getMessageContext, getRecentConversation, listMessages, markMessageRead, requireMembership };
 }
 
 const messageService = createMessageService({ indexer: messageIndexer });

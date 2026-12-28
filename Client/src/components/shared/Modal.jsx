@@ -82,6 +82,7 @@ function Modal({
         ref={containerRef}
         role="dialog"
         aria-modal="true"
+        aria-label={title || sectionLabel || undefined}
         tabIndex={-1}
         className={`relative flex max-h-[90vh] flex-col w-full ${SIZE_CLASSES[size] || SIZE_CLASSES.lg} rounded-md border-2 border-border bg-[#0f131b] p-0 shadow-panel transform transition-all duration-180 ease-out`}
       >

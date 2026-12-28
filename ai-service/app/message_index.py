@@ -47,6 +47,8 @@ def _index(org_id: str, group_id: str, messages: list[dict]) -> None:
             "senderRole": message["senderRole"],
             "sentAt": message["sentAt"],
             "content": "\n".join([*before, own, *after]),
+            # In the order of the lines above, so each can be shown as a source under its real sender.
+            "messageIds": [*(n.get("messageId", "") for n in message["before"]), message["messageId"], *(n.get("messageId", "") for n in message["after"])],
         })
     upsert_messages(org_id=org_id, group_id=group_id, items=items, embeddings=_embed(texts))
 

@@ -8,6 +8,10 @@ export const messagesApi = {
     });
     return response.data?.data || response.data;
   },
+  context: async ({ groupId, messageId }) => {
+    const response = await axiosClient.get(`/groups/${groupId}/messages/${messageId}`);
+    return response.data?.data?.messages || [];
+  },
 };
 
 export default messagesApi;

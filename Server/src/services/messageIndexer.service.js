@@ -36,9 +36,8 @@ export function createMessageIndexer({ batchSize = 16, delayMs = 2000, sweepMs =
 		}
 		const users = await User.find({ orgId, _id: { $in: line.map((message) => message.sender) } }).select('name username').lean();
 		const names = new Map(users.map((user) => [String(user._id), user.name || user.username]));
-		const said = (message) => ({ senderName: names.get(String(message.sender)) || 'User', text: message.message });
+		const said = (message) => ({ messageId: String(message._id), senderName: names.get(String(message.sender)) || 'User', text: message.message });
 		const messages = [...wanted].sort((a, b) => a - b).map((at) => ({
-			messageId: String(line[at]._id),
 			...said(line[at]),
 			senderRole: line[at].senderRole || '',
 			sentAt: line[at].createdAt.toISOString(),

@@ -3,11 +3,37 @@ import { ExternalLink, Copy, Check } from 'lucide-react';
 import { useState } from 'react';
 import toast from 'react-hot-toast';
 import Modal from '../shared/Modal.jsx';
+import { openMessage } from '../../utils/openMessage.js';
 
-function SourceDrawer({ isOpen, onClose, source, documents = [] }) {
+function SourceDrawer({ isOpen, onClose, source, documents = [], groupId: chatGroupId }) {
   const [copied, setCopied] = useState(false);
 
   if (!source) return null;
+
+  if (source.sourceType === 'message') {
+    return (
+      <Modal isOpen={isOpen} onClose={onClose} size="md" sectionLabel="SOURCE EVIDENCE" title={`Source ${source.n}: chat message`}>
+        <p className="text-sm font-black uppercase tracking-[0.1em] text-groupBlue">
+          {source.senderName}{source.senderRole ? ` (${source.senderRole})` : ''}
+        </p>
+        <p className="mt-1 text-xs text-secondaryText">{new Date(source.sentAt).toLocaleString()}</p>
+        <blockquote className="mt-3 rounded-sm border-2 border-aiPurple/40 bg-[#12101b] p-3 text-sm leading-6 text-primaryText whitespace-pre-wrap">
+          {source.snippet}
+        </blockquote>
+        <div className="mt-3 flex justify-end">
+          <button
+            type="button"
+            // This dialog closes first, so Escape and the focus belong to one dialog at a time.
+            onClick={() => { onClose(); openMessage(chatGroupId, source.messageId); }}
+            className="flex items-center gap-1.5 rounded-sm border-2 border-aiPurple bg-aiPurple px-3 py-1.5 text-xs font-black uppercase tracking-[0.1em] text-white hover:bg-aiPurple/80"
+          >
+            <ExternalLink className="h-3.5 w-3.5" />
+            <span>Open in chat</span>
+          </button>
+        </div>
+      </Modal>
+    );
+  }
 
   const docName = source.name || source.filename || 'Document';
   const pageLabel = source.page != null ? `Page ${source.page}` : null;

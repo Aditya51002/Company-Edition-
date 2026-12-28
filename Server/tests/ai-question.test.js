@@ -84,6 +84,8 @@ test('the question is stored as the asker\'s message, shown to the group, and th
 	assert.equal(res.body.data.message.meta.replyTo, String(question._id));
 	assert.deepEqual(watcher.messages.map((m) => m.id), [String(question._id), String(answer._id)]);
 	assert.equal(watcher.messages[0].author.name, 'Asha');
+	// The page drops a message whose group is not the one it shows.
+	assert.deepEqual(watcher.messages.map((m) => m.groupId), [c.group, c.group]);
 });
 
 test('a socket question is stored the same way', async () => {

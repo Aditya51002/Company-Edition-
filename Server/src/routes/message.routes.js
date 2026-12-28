@@ -2,7 +2,7 @@ import { Router } from 'express';
 import authenticate from '../middleware/auth.middleware.js';
 import { validate } from '../middleware/validate.middleware.js';
 import { messageLimiter } from '../middleware/rateLimit.middleware.js';
-import { create as createMessage, list as listMessages, markRead as markMessageRead } from '../controllers/message.controller.js';
+import { context as messageContext, create as createMessage, list as listMessages, markRead as markMessageRead } from '../controllers/message.controller.js';
 import { validateGroupMessageParams, validateMessageReadParams, validateUserMessageBody, validatePagination } from '../validators/message.validator.js';
 
 const router = Router();
@@ -28,6 +28,17 @@ router.get(
 	authenticate,
 	validate({ query: validatePagination, params: validateGroupMessageParams }),
 	listMessages
+);
+
+/**
+ * GET /api/v1/groups/:groupId/messages/:messageId
+ * One message with its neighbours, for opening a source.
+ */
+router.get(
+	'/groups/:groupId/messages/:messageId',
+	authenticate,
+	validate({ params: validateMessageReadParams }),
+	messageContext
 );
 
 /**

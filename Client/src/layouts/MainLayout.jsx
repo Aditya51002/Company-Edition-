@@ -1,4 +1,5 @@
 import { Outlet } from 'react-router-dom';
+import MessageViewer from '../components/chat/MessageViewer.jsx';
 import Navbar from '../components/common/Navbar.jsx';
 import PageContainer from './PageContainer.jsx';
 
@@ -11,6 +12,7 @@ function MainLayout() {
           <Outlet />
         </PageContainer>
       </div>
+      <MessageViewer />
     </div>
   );
 }

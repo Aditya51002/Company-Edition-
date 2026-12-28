@@ -26,7 +26,7 @@ export const AI_CONFIG = Object.freeze({
 	}),
 
 	// Versioning
-	promptVersion: 'v1.1',
+	promptVersion: 'v1.2',
 });
 
 export default AI_CONFIG;

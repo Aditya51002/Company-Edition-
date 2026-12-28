@@ -80,8 +80,8 @@ test('pending messages are sent with their neighbours and then marked', async ()
 	const third = body.messages.find((m) => m.text === 'three');
 	assert.deepEqual(third, {
 		messageId: saved[2]._id.toString(), senderName: 'Asha', senderRole: 'owner', sentAt: saved[2].createdAt.toISOString(), text: 'three',
-		before: [{ senderName: 'Asha', text: 'one' }, { senderName: 'Asha', text: 'two' }],
-		after: [{ senderName: 'Asha', text: 'four' }],
+		before: [{ messageId: String(saved[0]._id), senderName: 'Asha', text: 'one' }, { messageId: String(saved[1]._id), senderName: 'Asha', text: 'two' }],
+		after: [{ messageId: String(saved[3]._id), senderName: 'Asha', text: 'four' }],
 	});
 	assert.equal(JSON.stringify(body).includes('an AI answer'), false);
 	assert.equal(await pending(), 0);
@@ -92,7 +92,7 @@ test('pending messages are sent with their neighbours and then marked', async ()
 	await say(A, 'five');
 	await messageIndexer.run();
 	assert.deepEqual(indexCalls()[0].messages.map((m) => m.text), ['three', 'four', 'five']);
-	assert.deepEqual(indexCalls()[0].messages[1].after, [{ senderName: 'Asha', text: 'five' }]);
+	assert.deepEqual(indexCalls()[0].messages[1].after.map(({ senderName, text }) => [senderName, text]), [['Asha', 'five']]);
 });
 
 test('each request holds one group of one company, in small batches', async () => {
