@@ -134,6 +134,9 @@ function AIMessage({ messageItem, documents = [] }) {
                 >
                   {src.n ? <span className="text-aiPurple">[{src.n}]</span> : null}
                   <span>{sourceTitle(src)}</span>
+                  {src.sourceType === 'message' && src.snippet ? (
+                    <span className="max-w-64 truncate font-normal normal-case tracking-normal text-secondaryText">“{src.snippet}”</span>
+                  ) : null}
                   {src.page ? <span className="text-secondaryText">• Page {src.page}</span> : null}
                   {src.chunk != null ? <span className="text-secondaryText">(Chunk {src.chunk})</span> : null}
                 </button>
