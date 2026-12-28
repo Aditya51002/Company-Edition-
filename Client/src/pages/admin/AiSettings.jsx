@@ -4,6 +4,25 @@ import orgApi from '../../api/org.api.js';
 
 const errorMessage = (error, fallback) => error.response?.data?.message || error.message || fallback;
 
+// Says only what the code does. Change it together with what the AI service sends (graph.py, message_index.py, rag_store.py, workspace_prompt.py).
+const SENT = [
+  {
+    to: 'Groq, to write answers',
+    items: [
+      'When someone asks @AI: the question, the group\'s name and AI settings, the group\'s most recent messages, and the parts of its older messages and files that fit the question. Messages go with the sender\'s name, group role and time.',
+      'When someone creates a group with AI settings, or changes them: those settings.',
+    ],
+  },
+  {
+    to: 'Qdrant, to search',
+    items: [
+      'After each chat message: its text, with the sender\'s name, group role and time, and the start of the messages around it.',
+      'After each file upload: the text of the file and its name.',
+      'When someone asks @AI: the question, turned into numbers for the search.',
+    ],
+  },
+];
+
 // Saved on its own, not with the form above: an old page saving a new name must not turn AI back on.
 function AiSettings({ organization, onChange }) {
   const [busy, setBusy] = useState(false);
@@ -56,6 +75,18 @@ function AiSettings({ organization, onChange }) {
           </span>
         </p>
         <button type="button" className="brutal-button" disabled={busy || deletionPending} onClick={toggle}>{aiEnabled ? 'Turn AI off' : 'Turn AI on'}</button>
+      </div>
+      <div className="space-y-2 border-t-2 border-border pt-4 text-sm text-secondaryText">
+        <h3 className="font-bold text-primaryText">What Collix AI sends to other companies</h3>
+        {SENT.map(({ to, items }) => (
+          <div key={to}>
+            <p className="text-primaryText">To {to}</p>
+            <ul className="list-disc space-y-1 pl-5 text-xs leading-5">
+              {items.map((item) => <li key={item}>{item}</li>)}
+            </ul>
+          </div>
+        ))}
+        <p className="text-xs leading-5">While AI is off, no new questions, messages or files are sent to them. What waits is sent for search when AI is turned on again. Turning AI off does not delete the search data already at Qdrant; you can delete it here while AI is off.</p>
       </div>
       {!aiEnabled && (
         <div className="flex flex-wrap items-center justify-between gap-3 border-t-2 border-border pt-4">
