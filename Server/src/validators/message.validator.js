@@ -11,11 +11,15 @@ function isHttpsUrl(url) {
 	return typeof url === 'string' && url.length <= MAX_ATTACHMENT_URL_LENGTH && /^https:\/\//i.test(url) && URL.canParse(url);
 }
 
-export function validateMessageInput({ message = '', type = 'text', attachments = [], mentions = [], replyTo, clientMessageId }, allowedTypes = USER_MESSAGE_TYPE_VALUES) {
-	if (!allowedTypes.includes(type)) throw new ValidationError('Unsupported message type');
+export function validateClientMessageId(clientMessageId) {
 	if (clientMessageId != null && !(typeof clientMessageId === 'string' && /^[A-Za-z0-9_-]{8,64}$/.test(clientMessageId))) {
 		throw new ValidationError('clientMessageId must be 8 to 64 letters, digits, dashes or underscores');
 	}
+}
+
+export function validateMessageInput({ message = '', type = 'text', attachments = [], mentions = [], replyTo, clientMessageId }, allowedTypes = USER_MESSAGE_TYPE_VALUES) {
+	if (!allowedTypes.includes(type)) throw new ValidationError('Unsupported message type');
+	validateClientMessageId(clientMessageId);
 	if (typeof message !== 'string' || message.length > MAX_MESSAGE_LENGTH) {
 		throw new ValidationError(`Message must not exceed ${MAX_MESSAGE_LENGTH} characters`);
 	}

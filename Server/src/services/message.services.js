@@ -2,7 +2,7 @@ import GroupMember from '../models/GroupMember.js';
 import Message from '../models/Message.js';
 import { DEFAULT_PAGE, DEFAULT_PAGE_SIZE } from '../constants/pagination.js';
 import { SYSTEM_MESSAGE_TYPE_VALUES } from '../constants/messageTypes.js';
-import { AuthorizationError, NotFoundError } from '../utils/AppError.js';
+import { AuthorizationError, NotFoundError, ValidationError } from '../utils/AppError.js';
 import defaultLogger, { assertLogger } from '../utils/logger.js';
 import { validateMessageInput, validatePagination } from '../validators/message.validator.js';
 import eventBus from './eventBus.service.js';
@@ -31,14 +31,14 @@ export function createMessageService({ indexer, logger = defaultLogger } = {}) {
 		return active.map((user) => ({ user: user._id }));
 	}
 
-	async function persistMessage({ orgId, groupId, senderId = null, message = '', type, attachments = [], replyTo, mentions = [], aiMetadata, clientMessageId, senderRole }) {
+	async function persistMessage({ orgId, groupId, senderId = null, message = '', type, attachments = [], replyTo, mentions = [], aiMetadata, clientMessageId, senderRole, askedAi }) {
 		if (replyTo) {
 			const parent = await Message.exists({ _id: replyTo, orgId, group: groupId, deleted: false });
 			if (!parent) throw new NotFoundError('Reply target message');
 		}
-		const savedMessage = await Message.create({ orgId, group: groupId, sender: senderId, message: message.trim(), type, attachments, replyTo, mentions, aiMetadata, clientMessageId, senderRole,
-			// Only what people type: AI answers would be quoted back to the AI.
-			indexPending: type === 'text' ? true : undefined });
+		const savedMessage = await Message.create({ orgId, group: groupId, sender: senderId, message: message.trim(), type, attachments, replyTo, mentions, aiMetadata, clientMessageId, senderRole, askedAi,
+			// Only what people tell each other: AI answers would be quoted back to the AI.
+			indexPending: type === 'text' && !askedAi ? true : undefined });
 		if (indexer?.indexMessage) {
 			void Promise.resolve(indexer.indexMessage(savedMessage)).catch((error) => {
 				logger.error('Message indexing dispatch failed', { error, messageId: savedMessage._id.toString() });
@@ -55,8 +55,18 @@ export function createMessageService({ indexer, logger = defaultLogger } = {}) {
 		return first;
 	}
 
-	// Client-facing: always membership-checked, never carries aiMetadata.
-	async function createUserMessage({ orgId, groupId, senderId, message = '', type = 'text', attachments = [], replyTo, mentions = [], clientMessageId }) {
+	// What this person already asked under this id, and the answer if there is one.
+	async function findAskedQuestion({ orgId, groupId, userId, clientMessageId }) {
+		const question = await findRepeat({ orgId, groupId, senderId: userId, clientMessageId });
+		if (!question) return null;
+		if (!question.askedAi) throw new ValidationError('clientMessageId was already used for another message');
+		// lean: fields outside the aiMetadata schema are readable only on the plain object.
+		const answer = await Message.findOne({ orgId, group: groupId, type: 'ai', replyTo: question._id }).lean();
+		return { question, answer };
+	}
+
+	// Client-facing: always membership-checked, never carries aiMetadata. askedAi is set only by the server.
+	async function createUserMessage({ orgId, groupId, senderId, message = '', type = 'text', attachments = [], replyTo, mentions = [], clientMessageId, askedAi }) {
 		await requireMembership(orgId, groupId, senderId);
 		validateMessageInput({ message, type, attachments, mentions, replyTo, clientMessageId });
 		const id = { orgId, groupId, senderId, clientMessageId };
@@ -67,7 +77,7 @@ export function createMessageService({ indexer, logger = defaultLogger } = {}) {
 		// Kept with the message for the search index: the role may change before it is indexed.
 		const senderRole = type === 'text' ? (await GroupMember.findOne({ orgId, group: groupId, user: senderId }).select('role').lean())?.role : undefined;
 		try {
-			savedMessage = await persistMessage({ orgId, groupId, senderId, message, type, attachments, replyTo, mentions: await groupMentions(orgId, groupId, mentions), clientMessageId: clientMessageId ?? undefined, senderRole });
+			savedMessage = await persistMessage({ orgId, groupId, senderId, message, type, attachments, replyTo, mentions: await groupMentions(orgId, groupId, mentions), clientMessageId: clientMessageId ?? undefined, senderRole, askedAi });
 		} catch (error) {
 			// The same send arrived twice at once and the unique index let only one in.
 			const first = error.code === 11000 && await findRepeat(id);
@@ -85,15 +95,15 @@ export function createMessageService({ indexer, logger = defaultLogger } = {}) {
 	}
 
 	// Server-only (aiOrchestrator): ai/system messages, never reachable from client input.
-	async function createSystemMessage({ orgId, groupId, message = '', type = 'ai', aiMetadata }) {
+	async function createSystemMessage({ orgId, groupId, message = '', type = 'ai', aiMetadata, replyTo }) {
 		validateMessageInput({ message, type }, SYSTEM_MESSAGE_TYPE_VALUES);
-		return persistMessage({ orgId, groupId, message, type, aiMetadata });
+		return persistMessage({ orgId, groupId, message, type, aiMetadata, replyTo });
 	}
 
-	async function getRecentConversation({ orgId, groupId, limit = 15 }) {
+	async function getRecentConversation({ orgId, groupId, limit = 15, excludeId }) {
 		if (!orgId || !groupId) return [];
 		const safeLimit = Math.min(Math.max(1, Number(limit) || 15), 50);
-		const items = await Message.find({ orgId, group: groupId })
+		const items = await Message.find({ orgId, group: groupId, ...(excludeId && { _id: { $ne: excludeId } }) })
 			.sort({ createdAt: -1, _id: -1 })
 			.limit(safeLimit)
 			.populate(fromParent('sender', 'name username avatar'))
@@ -134,7 +144,7 @@ export function createMessageService({ indexer, logger = defaultLogger } = {}) {
 		return message;
 	}
 
-	return { createSystemMessage, createUserMessage, getRecentConversation, listMessages, markMessageRead, requireMembership };
+	return { createSystemMessage, createUserMessage, findAskedQuestion, getRecentConversation, listMessages, markMessageRead, requireMembership };
 }
 
 const messageService = createMessageService({ indexer: messageIndexer });

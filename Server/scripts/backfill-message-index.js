@@ -8,7 +8,7 @@ import mongoose from 'mongoose';
 import Message from '../src/models/Message.js';
 import { createMessageIndexer } from '../src/services/messageIndexer.service.js';
 
-const NOT_INDEXED = { type: 'text', deleted: false, indexedAt: null };
+const NOT_INDEXED = { type: 'text', deleted: false, indexedAt: null, askedAi: { $ne: true } };
 const everyCompany = { skipOrgFilter: true };
 
 export async function backfillMessageIndex({ dryRun = false, indexer = createMessageIndexer(), log = console.log, waitMs = 5000, tries = 60 } = {}) {

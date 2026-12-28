@@ -4,7 +4,7 @@ import { validateAiAskBody } from '../validators/ai.validator.js';
 import { success } from '../utils/response.js';
 
 export const askAi = asyncHandler(async (req, res) => {
-	const { groupId, question, stream, requestId } = validateAiAskBody(req.body);
+	const { groupId, question, stream, requestId, clientMessageId } = validateAiAskBody(req.body);
 	const result = await aiOrchestrator.ask({
 		orgId: req.auth.orgId,
 		groupId,
@@ -12,11 +12,14 @@ export const askAi = asyncHandler(async (req, res) => {
 		userId: req.user?._id,
 		stream: Boolean(stream),
 		requestId,
+		clientMessageId,
+		author: req.user,
 	});
 
 	return success(res, {
 		message: 'AI query processed successfully',
 		data: {
+			question: result.question,
 			message: result.message,
 			answer: result.answer,
 			confidence: result.confidence,

@@ -71,10 +71,10 @@ export function registerChatSocketHandlers({
 		return payload;
 	});
 
-	register(SOCKET_EVENTS.AI_ASK, async ({ groupId, question, stream = true, requestId }) => {
+	register(SOCKET_EVENTS.AI_ASK, async ({ groupId, question, stream = true, requestId, clientMessageId }) => {
 		const roomId = validateSocketObjectId(groupId, 'Group ID');
 		validateAiQuestion(question);
-		validateAiClientOptions({ stream, requestId });
+		validateAiClientOptions({ stream, requestId, clientMessageId });
 		await assertAccountActive(orgId, userId);
 		await groupService.verifyMemberAccess({ orgId, groupId: roomId, userId });
 		const room = groupRoom(roomId);
@@ -87,6 +87,8 @@ export function registerChatSocketHandlers({
 				userId,
 				stream,
 				requestId,
+				clientMessageId,
+				author: socket.user,
 				onEvent: ({ event, data }) => {
 					if (event === SOCKET_EVENTS.AI_THINKING || event === 'ai:thinking') {
 						io.to(room).emit(SOCKET_EVENTS.AI_THINKING, data);
@@ -100,7 +102,13 @@ export function registerChatSocketHandlers({
 					}
 				},
 			})
-		).catch((error) => {
+		).then((result) => {
+			// The group already has a repeated answer, so it goes to this person only.
+			if (!result?.repeat) return;
+			socket.emit(SOCKET_EVENTS.MESSAGE_NEW, result.question);
+			socket.emit(SOCKET_EVENTS.MESSAGE_NEW, result.message);
+			socket.emit(SOCKET_EVENTS.AI_COMPLETE, { ...result, groupId: roomId, requestId });
+		}).catch((error) => {
 			logger.error('Async AI ask failed in socket handler', { error, groupId: roomId, userId });
 		});
 

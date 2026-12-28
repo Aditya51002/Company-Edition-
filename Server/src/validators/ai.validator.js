@@ -1,12 +1,14 @@
 import { ValidationError } from '../utils/AppError.js';
+import { validateClientMessageId } from './message.validator.js';
 
-// The client may only choose streaming and a correlation id; model and limits are server-side.
-export function validateAiClientOptions({ stream, requestId } = {}) {
+// The client may only choose streaming and its own ids; model and limits are server-side.
+export function validateAiClientOptions({ stream, requestId, clientMessageId } = {}) {
+	validateClientMessageId(clientMessageId);
 	if (stream !== undefined && typeof stream !== 'boolean') throw new ValidationError('stream must be a boolean');
 	if (requestId !== undefined && (typeof requestId !== 'string' || requestId.length > 64)) {
 		throw new ValidationError('requestId must be a string of at most 64 characters');
 	}
-	return { stream, requestId };
+	return { stream, requestId, clientMessageId };
 }
 
 export const MAX_QUESTION_LENGTH = 4000;

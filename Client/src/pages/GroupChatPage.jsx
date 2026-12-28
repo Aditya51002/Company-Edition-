@@ -48,12 +48,15 @@ function GroupChatPage() {
     refetchDocuments,
   } = useDocuments(groupId);
 
-  const handleAskAi = async (questionText) => {
+  const handleAskAi = async (questionText, clientMessageId) => {
     if (!groupId || !questionText) return false;
     setAiLoading(true);
 
     try {
-      const data = await aiApi.ask({ groupId, question: questionText });
+      const data = await aiApi.ask({ groupId, question: questionText, clientMessageId });
+      if (data?.question) {
+        appendMessage(data.question);
+      }
       if (data?.message) {
         appendMessage(data.message);
       }

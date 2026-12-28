@@ -1,12 +1,13 @@
 import messageService from '../message.services.js';
 import Group from '../../models/Group.js';
 import { toMessageDto } from '../../mappers/message.mapper.js';
-import { DependencyError, ValidationError, WorkspacePolicyViolation } from '../../utils/AppError.js';
+import { ConflictError, DependencyError, ValidationError, WorkspacePolicyViolation } from '../../utils/AppError.js';
 import defaultLogger, { assertLogger } from '../../utils/logger.js';
 import { isPublicError, toPublicError } from '../../utils/publicError.js';
 import { AI_CONFIG } from '../../config/ai.config.js';
 import { getIO } from '../../socket/index.js';
 import eventBus from '../eventBus.service.js';
+import { validateClientMessageId } from '../../validators/message.validator.js';
 import { startAiQuestion } from '../rateLimit.service.js';
 import capabilityDetector from '../ai/capabilityDetector.service.js';
 import workspacePolicyEngine from '../ai/workspacePolicyEngine.service.js';
@@ -60,6 +61,9 @@ export function createAiOrchestrator({
 } = {}) {
 	assertLogger(logger);
 
+	// shortcut: in memory, so one server only; use a shared lock before scaling out.
+	const beingAnswered = new Set();
+
 	function emit(onEvent, event, data) {
 		if (typeof onEvent !== 'function') return;
 		try {
@@ -69,7 +73,7 @@ export function createAiOrchestrator({
 		}
 	}
 
-	async function answer({ orgId, groupId, question, userId, stream = false, requestId, onEvent }) {
+	async function answer({ orgId, groupId, question, userId, stream = false, requestId, onEvent, clientMessageId, author, earlier }) {
 		const startTime = Date.now();
 
 		const emitEvent = (event, data) => emit(onEvent, event, data);
@@ -104,6 +108,11 @@ export function createAiOrchestrator({
 			throw policyViolationErr;
 		}
 
+		// Stored only now: a refused question stays with the person who asked.
+		const asked = earlier ?? await messages.createUserMessage({ orgId, groupId, senderId: userId, message: question.trim(), clientMessageId, askedAi: true });
+		const questionDto = toMessageDto(asked, { author });
+		if (!earlier) getIO()?.to(`group:${groupId}`).emit('new-message', questionDto);
+
 		// Built only from server config + the group's policy result; nothing here comes from the client.
 		const aiOptions = {
 			model: AI_CONFIG.model,
@@ -115,7 +124,7 @@ export function createAiOrchestrator({
 		};
 
 		const recentLimit = Math.min(AI_CONFIG.retrieval.recentMessagesLimit, 50);
-		const recentMessages = await messages.getRecentConversation({ orgId, groupId, limit: recentLimit });
+		const recentMessages = await messages.getRecentConversation({ orgId, groupId, limit: recentLimit, excludeId: asked._id });
 
 		const payload = {
 			orgId: group.orgId.toString(),
@@ -190,18 +199,10 @@ export function createAiOrchestrator({
 			message: answerText,
 			type: 'ai',
 			aiMetadata,
+			replyTo: asked._id,
 		});
 
-		const messageDto = toMessageDto(savedMessage, {
-			author: {
-				id: 'collix_ai',
-				_id: 'collix_ai',
-				name: 'Collix AI',
-				username: 'collix_ai',
-				type: 'ai',
-				presence: 'online',
-			},
-		});
+		const messageDto = toMessageDto(savedMessage);
 
 		const io = getIO();
 		if (io) io.to(`group:${groupId}`).emit('new-message', messageDto);
@@ -223,6 +224,7 @@ export function createAiOrchestrator({
 		});
 
 		return {
+			question: questionDto,
 			message: messageDto,
 			answer: answerText,
 			confidence,
@@ -231,9 +233,16 @@ export function createAiOrchestrator({
 		};
 	}
 
+	// What was already stored, for a repeat of an answered question.
+	function answeredBefore(question, saved, author) {
+		const message = toMessageDto(saved);
+		const { aiMetadata } = saved;
+		return { repeat: true, question: toMessageDto(question, { author }), message, answer: saved.message, confidence: aiMetadata?.confidence, sources: aiMetadata?.sources || [], aiMetadata };
+	}
+
 	// The one door for AI questions from HTTP and socket, so the limits are applied here.
 	async function ask(request = {}) {
-		const { orgId, groupId, question, userId } = request;
+		const { orgId, groupId, question, userId, clientMessageId, author } = request;
 		if (!groupId) throw new ValidationError('Group ID is required');
 		if (!question || typeof question !== 'string' || !question.trim()) {
 			throw new ValidationError('Question content is required');
@@ -241,11 +250,25 @@ export function createAiOrchestrator({
 		if (!userId) throw new ValidationError('Authenticated user ID is required');
 		if (!orgId) throw new ValidationError('Company context is required');
 
+		validateClientMessageId(clientMessageId);
+
 		let finish;
+		let key;
 		try {
 			await messages.requireMembership(orgId, groupId, userId);
+			let earlier;
+			if (clientMessageId) {
+				const id = `${orgId}:${groupId}:${userId}:${clientMessageId}`;
+				if (beingAnswered.has(id)) throw new ConflictError('This question is still being answered. The answer will appear in the group.');
+				beingAnswered.add(id);
+				key = id;
+				const stored = await messages.findAskedQuestion({ orgId, groupId, userId, clientMessageId });
+				if (stored?.answer) return answeredBefore(stored.question, stored.answer, author);
+				earlier = stored?.question;
+			}
 			finish = await startAiQuestion({ orgId, userId });
-			return await answer(request);
+			// A second try asks what the group can already see.
+			return await answer(earlier ? { ...request, question: earlier.message, earlier } : request);
 		} catch (error) {
 			const safe = isPublicError(error)
 				? error
@@ -257,6 +280,7 @@ export function createAiOrchestrator({
 			throw safe;
 		} finally {
 			finish?.();
+			beingAnswered.delete(key);
 		}
 	}
 

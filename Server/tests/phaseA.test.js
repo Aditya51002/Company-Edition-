@@ -56,6 +56,7 @@ describe('socket ai:ask', () => {
 		const orchestrator = createAiOrchestrator({
 			messages: {
 				requireMembership: async () => {},
+				createUserMessage: async (args) => ({ _id: new mongoose.Types.ObjectId(), createdAt: new Date(), ...args }),
 				getRecentConversation: async () => [],
 				createSystemMessage: async (args) => ({ _id: new mongoose.Types.ObjectId(), createdAt: new Date(), ...args }),
 			},
@@ -80,7 +81,8 @@ describe('socket ai:ask', () => {
 
 		assert.equal(sentBody.stream, false);
 		assert.equal(emits.filter((e) => e.event === SOCKET_EVENTS.AI_DELTA).length, 0);
-		assert.equal(emits.filter((e) => e.event === SOCKET_EVENTS.MESSAGE_NEW).length, 1);
+		// The question, then the answer.
+		assert.equal(emits.filter((e) => e.event === SOCKET_EVENTS.MESSAGE_NEW).length, 2);
 	});
 });
 
