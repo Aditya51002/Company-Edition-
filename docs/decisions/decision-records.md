@@ -14,8 +14,19 @@
 - Replacing runs in a transaction and only touches a record that is still active. When two people replace at once, MongoDB makes one of them start again, and they get "This decision was already replaced".
 - The server builds these indexes when it starts, and does not start without them.
 
+**What the screens get.** `meta.canBeDecision` on a message uses the same rule the server checks when confirming. `meta.decisionId` names the active decision a message is; one query finds them for a whole page. `replaces` and `replacedBy` carry the wording of the other decision, which may be on another page of the list. The past list is sorted by the last change.
+
 **Live updates.** One event, `decision:changed`, with every record that changed, sent only to the group's room. It is sent after the change is stored. The audit log gets ids only, never the wording or the reason.
 
 **Trade-offs.** Transactions need MongoDB as a replica set, which MongoDB Cloud always is. On a single plain server replacing fails and changes nothing; there is no fallback, because that could leave two halves.
 
 **No AI.** Decisions make no AI call and work while AI is off.
+
+## The screens
+
+- The text is always "Confirmed by Asha, from a message by Ravi". The person who wrote the message is not shown as the one who decided.
+- The browser keeps one list of records, sorted by the last change. News from the live connection and answers from the server go into the same list, and the newest copy of a record wins. So late news cannot undo a change.
+- The badge comes from the message itself, corrected by the records in that list. No extra request per message is needed.
+- After every join of the live room (also after a lost connection) the list is loaded again.
+- Buttons are hidden for people who may not use them, but the server checks every request.
+- An active decision has no "edit" button. A wording changes by replacing it, or by withdrawing it and marking the message again, so the history stays true.

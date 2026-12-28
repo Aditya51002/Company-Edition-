@@ -1,4 +1,4 @@
-import { Activity, Hash, FileText, Users } from 'lucide-react';
+import { Activity, Gavel, Hash, FileText, Users } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
@@ -7,10 +7,13 @@ import groupsApi from '../api/groups.api.js';
 import useAuth from '../hooks/useAuth.jsx';
 import useMessages from '../hooks/useMessages.jsx';
 import useSocket from '../hooks/useSocket.jsx';
+import useDecisions from '../hooks/useDecisions.js';
 import useDocuments from '../hooks/useDocuments.js';
 import AskAIBox from '../components/ai/AskAIBox.jsx';
 import MessageList from '../components/chat/MessageList.jsx';
 import TypingIndicator from '../components/chat/TypingIndicator.jsx';
+import DecisionDialog from '../components/decisions/DecisionDialog.jsx';
+import DecisionsPanel from '../components/decisions/DecisionsPanel.jsx';
 import DocumentList from '../components/documents/DocumentList.jsx';
 import DocumentUpload from '../components/documents/DocumentUpload.jsx';
 import AddMemberForm from '../components/groups/AddMemberForm.jsx';
@@ -31,6 +34,16 @@ function GroupChat({ groupId, detailsCollapsed, setDetailsCollapsed }) {
 
   const [isDocumentsModalOpen, setIsDocumentsModalOpen] = useState(false);
   const [loading, setLoading] = useState(true);
+
+  const decisions = useDecisions(groupId);
+  const { reload: reloadDecisions } = decisions;
+  const [isDecisionsOpen, setIsDecisionsOpen] = useState(false);
+  const [markedMessage, setMarkedMessage] = useState(null);
+  // Stable, or the dialogs would take the focus back on every render.
+  const closeDecisions = useCallback(() => setIsDecisionsOpen(false), []);
+  const closeMarked = useCallback(() => setMarkedMessage(null), []);
+  // Only what to show: the server checks the role at every change.
+  const canManage = ['owner', 'admin'].includes(members.find((member) => member.user?.id === currentUser?.id)?.role);
 
   const {
     documents,
@@ -112,7 +125,8 @@ function GroupChat({ groupId, detailsCollapsed, setDetailsCollapsed }) {
   useEffect(() => {
     if (!socket || !groupId || !isConnected) return;
 
-    socket.emit('group:join', { groupId });
+    // Again after a lost connection. Once joined, so no change falls between loading and listening.
+    socket.emit('group:join', { groupId }, () => reloadDecisions());
 
     const handleNewMessage = (payload) => {
       if (!payload) return;
@@ -127,7 +141,7 @@ function GroupChat({ groupId, detailsCollapsed, setDetailsCollapsed }) {
       socket.off('new-message', handleNewMessage);
       socket.emit('group:leave', { groupId });
     };
-  }, [socket, groupId, isConnected, appendMessage]);
+  }, [socket, groupId, isConnected, appendMessage, reloadDecisions]);
 
   // Removed from this group, or the group was archived: leave the page.
   useEffect(() => {
@@ -310,6 +324,8 @@ function GroupChat({ groupId, detailsCollapsed, setDetailsCollapsed }) {
               hasMoreDocuments={hasMoreDocuments}
               members={members}
               onOpenDocuments={() => setIsDocumentsModalOpen(true)}
+              decisions={decisions}
+              onOpenDecisions={() => setIsDecisionsOpen(true)}
             />
           </aside>
         )}
@@ -325,6 +341,14 @@ function GroupChat({ groupId, detailsCollapsed, setDetailsCollapsed }) {
                   {loading ? 'Loading workspace...' : groupDisplayName}
                 </p>
               </div>
+              <button
+                type="button"
+                onClick={() => setIsDecisionsOpen(true)}
+                className="flex items-center gap-2 border-2 border-border bg-[#0f131b] px-2 py-2 text-xs font-black uppercase tracking-[0.1em] text-primaryText hover:border-groupBlue"
+              >
+                <Gavel className="h-4 w-4" strokeWidth={2.25} aria-hidden="true" />
+                Decisions ({decisions.active.length}{decisions.hasMore.active && '+'})
+              </button>
               <div className="hidden items-center gap-2 border-2 border-border bg-[#0f131b] px-2 py-1.5 lg:flex">
                 <Activity className="h-4 w-4 text-presenceGreen" strokeWidth={2.25} />
                 <span className="text-xs font-black uppercase tracking-[0.18em] text-presenceGreen">
@@ -343,6 +367,8 @@ function GroupChat({ groupId, detailsCollapsed, setDetailsCollapsed }) {
               onRetry={retryMessages}
               documents={documents}
               activeGroupKey={groupId}
+              isDecision={decisions.isDecision}
+              onMarkDecision={canManage ? setMarkedMessage : null}
             />
 
             {typingUsers.length > 0 && (
@@ -396,6 +422,9 @@ function GroupChat({ groupId, detailsCollapsed, setDetailsCollapsed }) {
       <div className="sr-only" role="status" aria-live="polite">
         {ariaAnnouncement}
       </div>
+
+      {isDecisionsOpen && <DecisionsPanel decisions={decisions} canManage={canManage} onClose={closeDecisions} />}
+      {markedMessage && <DecisionDialog groupId={groupId} message={markedMessage} decisions={decisions} onClose={closeMarked} />}
 
       {isDocumentsModalOpen && (
         <Modal

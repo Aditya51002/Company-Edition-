@@ -8,6 +8,9 @@ const SIZE_CLASSES = {
   xl: 'max-w-4xl',
 };
 
+// Open dialogs, the top one last: only that one reacts to the keyboard.
+const openModals = [];
+
 function focusableElements(container) {
   if (!container) return [];
   return Array.from(
@@ -38,7 +41,9 @@ function Modal({
     const els = focusableElements(container);
     if (els.length) els[0].focus(); else container?.focus();
 
+    openModals.push(container);
     const handleKey = (e) => {
+      if (openModals.at(-1) !== container) return;
       if (e.key === 'Escape') {
         onClose();
       }
@@ -64,6 +69,7 @@ function Modal({
 
     return () => {
       document.removeEventListener('keydown', handleKey);
+      openModals.splice(openModals.lastIndexOf(container), 1);
       try {
         prevActive?.focus?.();
       } catch (err) {
