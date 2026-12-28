@@ -12,6 +12,7 @@ from langchain_groq import ChatGroq
 from langgraph.graph import END, StateGraph
 
 from app.config import GLOBAL_SYSTEM_PROMPT, get_model_limits, settings
+from app.message_index import NEIGHBOUR_CHARS, chat_line
 from app.rag_store import embed_query
 from app.qdrant_store import search_group_chunks, search_group_messages
 
@@ -82,8 +83,14 @@ class RagState(TypedDict, total=False):
 _DATA_MARKER = re.compile(r"<(?=\s*(?:/\s*)?(?:chat_history|documents|question)\b)", re.IGNORECASE)
 
 
+# Nor may it write the label that names where a source comes from.
+_SOURCE_LABEL = re.compile(r"\[(?=\s*source\s*\d)", re.IGNORECASE)
+# In indexed chat, a line that is not indented starts another message.
+_NEXT_MESSAGE = re.compile(r"\n(?!    )")
+
+
 def _as_data(text: Any) -> str:
-    return _DATA_MARKER.sub("&lt;", str(text))
+    return _SOURCE_LABEL.sub("&#91;", _DATA_MARKER.sub("&lt;", str(text)))
 
 
 def _zone(name: Any) -> ZoneInfo:
@@ -114,9 +121,7 @@ def _format_history(messages: list[dict[str, Any]], was_summarized: bool, zone: 
     for msg in messages:
         when = _when(msg.get("sentAt"), zone)
         stamp = f"[{when}] " if when else ""
-        # Further lines are indented, so typed text cannot pass for another person's message.
-        text = str(msg.get("message", "")).replace("\n", "\n    ")
-        lines.append(_as_data(f"{stamp}{_name(msg)}: {text}"))
+        lines.append(_as_data(stamp + chat_line(_name(msg), msg.get("message", ""))))
     return "\n".join(lines)
 
 
@@ -134,7 +139,7 @@ def _format_context(chunks: list[dict[str, Any]], zone: ZoneInfo) -> str:
             label = f"Document: {meta['filename']}{page}"
         else:
             label = f"Source: {meta.get('sourceId', 'unknown')}"
-        parts.append(_as_data(f"[Source {idx} | {label}]\n{c['text']}"))
+        parts.append(f"[Source {idx} | {_as_data(' '.join(label.split()))}]\n{_as_data(c['text'])}")
     return "\n\n".join(parts)
 
 
@@ -178,8 +183,8 @@ async def rewrite_node(state: RagState) -> RagState:
 
 
 def _without_seen(text: str, seen: set[str]) -> str:
-    """Drops lines already shown to the model, and remembers the rest."""
-    kept = [line for line in text.split("\n") if line.strip() and line not in seen]
+    """Drops whole messages already shown to the model, and remembers the rest. Part of one is never dropped: its other lines would read as someone else's."""
+    kept = [message for message in _NEXT_MESSAGE.split(text) if message not in seen]
     seen.update(kept)
     return "\n".join(kept)
 
@@ -195,9 +200,9 @@ def retrieve_node(state: RagState) -> RagState:
     found = search_group_messages(**scope, score_threshold=state.get("message_threshold", settings.ai_message_similarity_threshold))
 
     shown = {m.get("messageId") for m in recent}
-    # The same "Name: text" lines the index stores, neighbours cut to 200 characters.
-    seen = {line for m in recent for text in (str(m.get("message", "")), str(m.get("message", ""))[:200])
-            for line in f"{m.get('senderName') or 'User'}: {text}".split("\n")}
+    # Written as the index stores them, a neighbour being cut short there.
+    seen = {chat_line(m.get("senderName"), text) for m in recent
+            for text in (str(m.get("message", "")), str(m.get("message", ""))[:NEIGHBOUR_CHARS])}
     chunks, citations = [], []
     past = []
     for result in found:
