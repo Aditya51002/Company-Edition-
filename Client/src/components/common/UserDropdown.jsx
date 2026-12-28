@@ -71,7 +71,7 @@ export default function UserDropdown() {
       {/* Dropdown */}
 
       {open && (
-        <div className="absolute right-0 z-50 mt-2 w-80 overflow-hidden border-2 border-border bg-[#0f131b] shadow-panel">
+        <div className="absolute right-0 z-50 mt-2 w-80 max-w-[calc(100vw-1.5rem)] overflow-hidden border-2 border-border bg-[#0f131b] shadow-panel">
 
           {/* Header */}
 

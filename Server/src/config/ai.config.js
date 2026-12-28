@@ -16,6 +16,10 @@ export const AI_CONFIG = Object.freeze({
 		messageSimilarityThreshold: parseFloat(process.env.AI_MESSAGE_SIMILARITY_THRESHOLD || '0.35'),
 		candidateLimit: parseInt(process.env.AI_CANDIDATE_LIMIT || '10', 10),
 		contextChunkLimit: parseInt(process.env.AI_CONTEXT_CHUNK_LIMIT || '4', 10),
+		// Newest first. The AI service picks from these what fits the question; more would make it slow.
+		// shortcut: an older one is only counted, not sent; search them in the database if a group ever has more current ones.
+		currentDecisionsLimit: 300,
+		pastDecisionsLimit: 100,
 		recentMessagesLimit: parseInt(process.env.AI_RECENT_MESSAGES_LIMIT || '15', 10),
 	}),
 
@@ -26,7 +30,7 @@ export const AI_CONFIG = Object.freeze({
 	}),
 
 	// Versioning
-	promptVersion: 'v1.2',
+	promptVersion: 'v1.3',
 });
 
 export default AI_CONFIG;

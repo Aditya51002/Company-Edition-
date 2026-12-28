@@ -2,7 +2,7 @@ import asyncio
 import json
 import secrets
 from contextlib import asynccontextmanager
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.responses import StreamingResponse
@@ -83,6 +83,28 @@ class AskOptions(BaseModel):
         return value
 
 
+class DecisionItem(BaseModel):
+    id: str = Field(min_length=1)
+    status: Literal["active", "replaced", "withdrawn"]
+    statement: str = Field(min_length=1, max_length=500)
+    confirmedBy: str = ""
+    confirmedAt: str
+    writtenBy: str = ""
+    writtenAt: str
+    replaces: str = Field(default="", max_length=500)
+    replacedBy: str = Field(default="", max_length=500)
+    withdrawnBy: str = ""
+    withdrawReason: str = Field(default="", max_length=500)
+    changedAt: str = ""
+
+
+class DecisionTotals(BaseModel):
+    """How many the group has, which can be more than were sent."""
+
+    current: int = Field(default=0, ge=0)
+    past: int = Field(default=0, ge=0)
+
+
 class AskRequest(BaseModel):
     orgId: str = Field(min_length=1)
     groupId: str
@@ -90,6 +112,8 @@ class AskRequest(BaseModel):
     groupName: str = ""
     workspacePrompt: str = ""
     recentMessages: list[dict[str, Any]] = Field(default_factory=list)
+    decisions: list[DecisionItem] = Field(default_factory=list, max_length=500)
+    decisionTotals: DecisionTotals = Field(default_factory=DecisionTotals)
     timeZone: str = Field(default="UTC", max_length=64)
     stream: bool = False
     options: AskOptions = Field(default_factory=AskOptions)
@@ -200,6 +224,8 @@ async def ask(req: AskRequest, _auth: None = Depends(require_backend_token)):
         "group_name": req.groupName,
         "workspace_prompt": req.workspacePrompt,
         "recent_messages": req.recentMessages,
+        "decisions": [decision.model_dump() for decision in req.decisions],
+        "decision_totals": req.decisionTotals.model_dump(),
         "time_zone": req.timeZone,
         "model": opts.model or settings.groq_model,
         "temperature": settings.ai_temperature if opts.temperature is None else opts.temperature,

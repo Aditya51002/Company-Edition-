@@ -1,5 +1,8 @@
 export const MAX_DECISION_TEXT = 500; // the same limit as on the server, for the statement and the reason
 
+// Says that a decision is no longer valid.
+export const ENDED = { replaced: 'Replaced', withdrawn: 'Withdrawn' };
+
 const newestFirst = (a, b) => b.changedAt.localeCompare(a.changedAt) || b.id.localeCompare(a.id);
 
 // Adds or updates records. A copy older than the one already here is dropped, so late news cannot undo a change.

@@ -1,7 +1,8 @@
-import { AlertCircle, Gavel, RefreshCw, Smile, ThumbsUp } from 'lucide-react';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { AlertCircle, Gavel, RefreshCw } from 'lucide-react';
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import useAuth from '../../hooks/useAuth.jsx';
 import useSocket from '../../hooks/useSocket.jsx';
+import { dayLabel } from '../../utils/days.js';
 import LoadingSpinner from '../common/LoadingSpinner.jsx';
 import ReadReceipt from './ReadReceipt.jsx';
 
@@ -211,7 +212,10 @@ function MessageList({
           ) : (
             /* Message List Items */
             <>
-              {messages.map((item) => {
+              {messages.map((item, index) => {
+                const day = dayLabel(item.ts || item.createdAt);
+                const previous = messages[index - 1];
+                const isNewDay = day && day !== (previous && dayLabel(previous.ts || previous.createdAt));
                 const authorId = item.author?.id || item.author?._id;
                 const authorName = item.author?.name || item.author?.username || 'User';
                 const isAI =
@@ -222,67 +226,41 @@ function MessageList({
                   item.author?.name === 'Collix AI';
                 const isOwnMessage = Boolean(currentUserId && authorId === currentUserId);
 
+                let content;
                 if (item.type === 'capability_denied' || item.code === 'CAPABILITY_DENIED') {
-                  return (
-                    <CapabilityDeniedCard
-                      key={item.id || item._id}
-                      data={item.capabilityDeniedData || item}
-                    />
-                  );
-                }
-
-                if (isAI) {
-                  return (
-                    <AIMessage
-                      key={item.id || item._id}
-                      messageItem={item}
-                      documents={documents}
-                    />
-                  );
-                }
-
-                return (
-                  <div key={item.id} data-message-id={item.id} className="group">
-                    <div className="flex items-start gap-3">
-                      <div className="flex h-9 w-9 items-center justify-center rounded-full border-2 border-groupBlue bg-background text-xs font-black uppercase text-primaryText">
-                        {authorName.charAt(0)}
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-3">
-                          <p className="text-sm font-black uppercase tracking-[0.12em] text-groupBlue">
-                            {authorName}
-                          </p>
-                          <span className="text-[11px] font-bold uppercase tracking-[0.12em] text-secondaryText">
-                            {formatTime(item.ts)}
-                          </span>
-                          {isDecision(item) && (
-                            <span className="flex items-center gap-1 border border-warning px-1.5 py-0.5 text-[10px] font-black uppercase tracking-[0.1em] text-warning">
-                              <Gavel className="h-3 w-3" aria-hidden="true" /> Decision
+                  content = <CapabilityDeniedCard data={item.capabilityDeniedData || item} />;
+                } else if (isAI) {
+                  content = <AIMessage messageItem={item} documents={documents} />;
+                } else {
+                  content = (
+                    <div data-message-id={item.id} className="group">
+                      <div className="flex items-start gap-3">
+                        <div className="flex h-9 w-9 items-center justify-center rounded-full border-2 border-groupBlue bg-background text-xs font-black uppercase text-primaryText">
+                          {authorName.charAt(0)}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-3">
+                            <p className="text-sm font-black uppercase tracking-[0.12em] text-groupBlue">
+                              {authorName}
+                            </p>
+                            <span className="text-[11px] font-bold uppercase tracking-[0.12em] text-secondaryText">
+                              {formatTime(item.ts)}
                             </span>
-                          )}
-                          <ReadReceipt readBy={item.meta?.readBy || []} isOwnMessage={isOwnMessage} />
-                        </div>
-                        <div className="mt-1 inline-block max-w-[720px] border-2 border-border bg-[#11161f] px-3 py-2 text-sm leading-6 text-primaryText shadow-[4px_4px_0px_0px_#000]">
-                          {item.message}
-                        </div>
-                        <div className="mt-1 flex items-center gap-2 opacity-0 transition-opacity duration-175 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100">
-                          <button
-                            type="button"
-                            className="flex h-7 w-7 items-center justify-center border border-border bg-background text-secondaryText"
-                          >
-                            <ThumbsUp className="h-3.5 w-3.5" strokeWidth={2.25} />
-                          </button>
-                          <button
-                            type="button"
-                            className="flex h-7 w-7 items-center justify-center border border-border bg-background text-secondaryText"
-                          >
-                            <Smile className="h-3.5 w-3.5" strokeWidth={2.25} />
-                          </button>
+                            {isDecision(item) && (
+                              <span className="flex items-center gap-1 border border-warning px-1.5 py-0.5 text-[10px] font-black uppercase tracking-[0.1em] text-warning">
+                                <Gavel className="h-3 w-3" aria-hidden="true" /> Decision
+                              </span>
+                            )}
+                            <ReadReceipt readBy={item.meta?.readBy || []} isOwnMessage={isOwnMessage} />
+                          </div>
+                          <div className="mt-1 inline-block max-w-[min(720px,100%)] whitespace-pre-wrap border-2 border-border bg-[#11161f] px-3 py-2 text-sm leading-6 text-primaryText [overflow-wrap:anywhere] shadow-[4px_4px_0px_0px_#000]">
+                            {item.message}
+                          </div>
                           {onMarkDecision && item.meta?.canBeDecision && !isDecision(item) && (
                             <button
                               type="button"
                               onClick={() => onMarkDecision(item)}
-                              className="flex h-7 items-center gap-1 border border-border bg-background px-2 text-xs font-bold text-secondaryText hover:text-primaryText"
+                              className="mt-1 flex h-7 items-center gap-1 border border-border bg-background px-2 text-xs font-bold text-secondaryText opacity-0 transition-opacity duration-175 hover:text-primaryText focus:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100"
                             >
                               <Gavel className="h-3.5 w-3.5" aria-hidden="true" /> Mark as decision
                             </button>
@@ -290,7 +268,20 @@ function MessageList({
                         </div>
                       </div>
                     </div>
-                  </div>
+                  );
+                }
+
+                return (
+                  <Fragment key={item.id || item._id}>
+                    {isNewDay && (
+                      <div className="my-1 flex items-center gap-3 text-xs font-bold text-secondaryText">
+                        <span className="h-px flex-1 bg-border/40" />
+                        <span>{day}</span>
+                        <span className="h-px flex-1 bg-border/40" />
+                      </div>
+                    )}
+                    {content}
+                  </Fragment>
                 );
               })}
 

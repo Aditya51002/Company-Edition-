@@ -352,7 +352,7 @@ function GroupChat({ groupId, detailsCollapsed, setDetailsCollapsed }) {
               <div className="hidden items-center gap-2 border-2 border-border bg-[#0f131b] px-2 py-1.5 lg:flex">
                 <Activity className="h-4 w-4 text-presenceGreen" strokeWidth={2.25} />
                 <span className="text-xs font-black uppercase tracking-[0.18em] text-presenceGreen">
-                  {isConnected ? 'Live WSS' : 'Connecting...'}
+                  {isConnected ? 'Connected' : 'Connecting...'}
                 </span>
               </div>
             </div>

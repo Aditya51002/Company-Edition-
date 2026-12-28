@@ -6,6 +6,8 @@ import tempfile
 import threading
 import time
 import zipfile
+from array import array
+from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 from urllib.parse import urlparse
@@ -63,6 +65,12 @@ def get_ingest_embeddings() -> HuggingFaceEmbeddings:
 _ingest_lock = threading.Lock()
 _query_lock = threading.Lock()
 
+# The vectors of decision statements, by text: about 2 KB each, so 10 MB when full.
+MAX_STATEMENTS = 5000
+STATEMENT_BATCH = 16  # another question waits for one batch at most
+_statements: OrderedDict[str, array] = OrderedDict()
+_statements_lock = threading.Lock()
+
 
 def _check_dimensions(vector: list[float]) -> list[float]:
     if len(vector) != VECTOR_DIMENSION:
@@ -82,6 +90,26 @@ def embed_query(text: str) -> list[float]:
     with _query_lock:
         vector = get_embeddings().embed_query(text)
     return _check_dimensions(vector)
+
+
+def embed_statements(texts: list[str]) -> list[array]:
+    """For comparing with a question, so with the question's copy of the model. A text is embedded once and then remembered."""
+    with _statements_lock:
+        known = {text: _statements[text] for text in texts if text in _statements}
+    new = [text for text in dict.fromkeys(texts) if text not in known]
+    for start in range(0, len(new), STATEMENT_BATCH):
+        batch = new[start : start + STATEMENT_BATCH]
+        with _query_lock:
+            vectors = get_embeddings().embed_documents(batch)
+        known.update((text, array("f", _check_dimensions(vector))) for text, vector in zip(batch, vectors))
+        time.sleep(0.001)  # lets a waiting question take the lock
+    with _statements_lock:
+        for text in known:
+            _statements[text] = known[text]
+            _statements.move_to_end(text)
+        while len(_statements) > MAX_STATEMENTS:
+            _statements.popitem(last=False)  # the one not used for the longest time
+    return [known[text] for text in texts]
 
 
 def _http_client() -> httpx.AsyncClient:

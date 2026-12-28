@@ -12,18 +12,18 @@ function Navbar() {
 
   return (
     <header className="border-b-2 border-border bg-[#07090d]">
-      <div className="mx-auto flex w-full max-w-[1600px] items-center justify-between gap-6 px-3 py-1 sm:px-4 lg:px-6">
+      <div className="mx-auto flex w-full max-w-[1600px] items-center justify-between gap-3 px-3 py-1 md:gap-6 sm:px-4 lg:px-6">
         {/* Left: Brand */}
-        <div className="flex items-center gap-3">
+        <div className="min-w-0">
           <Link to={isAuthenticated ? '/groups' : '/'} className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-md border-2 border-border bg-aiPurple text-xl font-black uppercase text-background shadow-ai">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md border-2 border-border bg-aiPurple text-xl font-black uppercase text-background shadow-ai">
               C
             </div>
-            <div>
-              <p className="text-[2rem] font-black uppercase leading-none tracking-[0.12em] text-primaryText">
+            <div className="min-w-0">
+              <p className="whitespace-nowrap text-lg sm:text-[2rem] font-black uppercase leading-none tracking-[0.12em] text-primaryText">
                 Collix <span className="text-aiPurple">AI</span>
               </p>
-              <p className="text-[10px] font-bold uppercase tracking-[0.24em] text-secondaryText">
+              <p className="truncate text-[10px] font-bold uppercase tracking-[0.24em] text-secondaryText">
                 {organization?.name || 'Group-grounded collaboration'}
               </p>
             </div>
@@ -31,12 +31,12 @@ function Navbar() {
         </div>
 
         {/* Center: Group selector (compact) */}
-        <div className="flex-1 flex items-center justify-center">
+        <div className="hidden flex-1 items-center justify-center md:flex">
           {isAuthenticated && <CurrentGroupDropdown />}
         </div>
 
         {/* Right: utilities */}
-        <div className="flex items-center gap-3">
+        <div className="flex shrink-0 items-center gap-3">
           {isAuthenticated && (
             <>
               {aiEnabled !== null && (

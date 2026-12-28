@@ -148,6 +148,7 @@ test('client options.model never reaches the AI service request', async () => {
 	});
 	try {
 		const orchestrator = createAiOrchestrator({
+			decisions: { listDecisions: async () => ({ items: [], total: 0 }) },
 			messages: {
 				requireMembership: async () => {},
 				createUserMessage: async (args) => ({ _id: 'q1', ...args }),
