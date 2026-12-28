@@ -1,0 +1,23 @@
+import { Router } from 'express';
+import authenticate from '../middleware/auth.middleware.js';
+import { validate } from '../middleware/validate.middleware.js';
+import { confirm, list, replace, withdraw } from '../controllers/decision.controller.js';
+import { validateDecisionBody, validateDecisionParams, validateDecisionQuery, validateWithdrawBody } from '../validators/decision.validator.js';
+import { validateGroupMessageParams } from '../validators/message.validator.js';
+
+const router = Router();
+
+/** GET /api/v1/groups/:groupId/decisions?status=active|past&page&limit — newest first. Every active member. */
+router.get('/groups/:groupId/decisions', authenticate, validate({ params: validateGroupMessageParams, query: validateDecisionQuery }), list);
+
+// The rest is for the group's owner and admins.
+/** POST /api/v1/groups/:groupId/decisions { messageId, statement } — 201, or 200 with the decision this message already is. */
+router.post('/groups/:groupId/decisions', authenticate, validate({ params: validateGroupMessageParams, body: validateDecisionBody }), confirm);
+
+/** POST /api/v1/groups/:groupId/decisions/:decisionId/replace { messageId, statement } */
+router.post('/groups/:groupId/decisions/:decisionId/replace', authenticate, validate({ params: validateDecisionParams, body: validateDecisionBody }), replace);
+
+/** POST /api/v1/groups/:groupId/decisions/:decisionId/withdraw { reason? } */
+router.post('/groups/:groupId/decisions/:decisionId/withdraw', authenticate, validate({ params: validateDecisionParams, body: validateWithdrawBody }), withdraw);
+
+export default router;

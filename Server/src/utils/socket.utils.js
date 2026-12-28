@@ -25,6 +25,9 @@ export const SOCKET_EVENTS = Object.freeze({
 	AI_ERROR: 'ai:error',
 	AI_SETTING: 'ai:setting', // the company switch: on connecting and at each change
 
+	// { groupId, decisions }: every record that changed, the newest first
+	DECISION_CHANGED: 'decision:changed',
+
 	// Document Lifecycle Events
 	DOCUMENT_CREATED: 'document:created',
 	DOCUMENT_UPDATED: 'document:updated',
