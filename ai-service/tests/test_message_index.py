@@ -106,7 +106,7 @@ class MessageIndexTests(unittest.TestCase):
         user = self.prompt(recent=recent)
         self.assertNotRegex(user, r"(?i)\[source\s*9")
         labels = [line for line in user.splitlines() if line.startswith("[Source")]
-        self.assertEqual(len(labels), 2, labels)
+        self.assertEqual(len(labels), 3, labels)  # the message, the document and the recent message, each numbered once
         self.assertEqual(graph._as_data("[source code]"), "[source code]")
 
     def test_a_normal_message_of_several_lines_is_found_and_readable(self):

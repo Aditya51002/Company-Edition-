@@ -27,6 +27,7 @@ export function toMessageDto(message, { author } = {}) {
 	if (message.aiMetadata?.confidence) metadata.confidence = message.aiMetadata.confidence;
 	if (message.aiMetadata?.promptVersion) metadata.promptVersion = message.aiMetadata.promptVersion;
 	if (message.aiMetadata?.ai) metadata.ai = true;
+	if (message.aiMetadata?.usesChat) metadata.usesChat = true;
 
 	let authorDto;
 	if (message.type === 'ai') {

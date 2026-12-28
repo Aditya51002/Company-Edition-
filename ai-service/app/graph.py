@@ -68,8 +68,10 @@ class RagState(TypedDict, total=False):
     candidate_limit: int
     context_chunk_limit: int
     chunks: list[dict[str, Any]]
+    shown_chunks: list[dict[str, Any]]  # what survived the token budget: sources are numbered from these
+    shown_messages: list[dict[str, Any]]
     citations: list[dict[str, Any]]
-    passing_count: int
+    confidence: dict[str, Any]
     system_prompt: str
     user_prompt: str
     was_trimmed: bool
@@ -87,6 +89,8 @@ _DATA_MARKER = re.compile(r"<(?=\s*(?:/\s*)?(?:chat_history|documents|question)\
 _SOURCE_LABEL = re.compile(r"\[(?=\s*source\s*\d)", re.IGNORECASE)
 # In indexed chat, a line that is not indented starts another message.
 _NEXT_MESSAGE = re.compile(r"\n(?!    )")
+# "[Source 3]", "Source 3", "Sources 1 and 3" in an answer.
+_CITED = re.compile(r"sources?\s*#?\s*(\d{1,3}(?:\s*(?:,|and|&)\s*\d{1,3})*)", re.IGNORECASE)
 
 
 def _as_data(text: Any) -> str:
@@ -114,14 +118,19 @@ def _name(msg: dict[str, Any]) -> str:
     return f"{name} ({role})" if role else name
 
 
-def _format_history(messages: list[dict[str, Any]], was_summarized: bool, zone: ZoneInfo) -> str:
+def _format_history(messages: list[dict[str, Any]], was_summarized: bool, zone: ZoneInfo, first_number: int | None = None) -> str:
     if not messages:
         return "No recent conversation history available."
     lines = ["[Earlier conversation context was summarized for context budget management]"] if was_summarized else []
+    number = first_number
     for msg in messages:
         when = _when(msg.get("sentAt"), zone)
         stamp = f"[{when}] " if when else ""
-        lines.append(_as_data(stamp + chat_line(_name(msg), msg.get("message", ""))))
+        # Only what a person said can be a source; the backend gives just those an id.
+        label = ""
+        if number is not None and msg.get("messageId"):
+            label, number = f"[Source {number}] ", number + 1
+        lines.append(label + _as_data(stamp + chat_line(_name(msg), msg.get("message", ""))))
     return "\n".join(lines)
 
 
@@ -182,11 +191,14 @@ async def rewrite_node(state: RagState) -> RagState:
     return {"search_query": rewritten or question, "rewrite_usage": _usage(response)}
 
 
-def _without_seen(text: str, seen: set[str]) -> str:
+def _without_seen(text: str, ids: list[str], seen: set[str]) -> tuple[str, list[str]]:
     """Drops whole messages already shown to the model, and remembers the rest. Part of one is never dropped: its other lines would read as someone else's."""
-    kept = [message for message in _NEXT_MESSAGE.split(text) if message not in seen]
-    seen.update(kept)
-    return "\n".join(kept)
+    blocks = _NEXT_MESSAGE.split(text)
+    if len(ids) != len(blocks):  # indexed before the ids were kept
+        ids = [""] * len(blocks)
+    kept = [(block, message_id) for block, message_id in zip(blocks, ids) if block not in seen]
+    seen.update(block for block, _ in kept)
+    return "\n".join(block for block, _ in kept), [message_id for _, message_id in kept if message_id]
 
 
 def retrieve_node(state: RagState) -> RagState:
@@ -203,42 +215,51 @@ def retrieve_node(state: RagState) -> RagState:
     # Written as the index stores them, a neighbour being cut short there.
     seen = {chat_line(m.get("senderName"), text) for m in recent
             for text in (str(m.get("message", "")), str(m.get("message", ""))[:NEIGHBOUR_CHARS])}
-    chunks, citations = [], []
     past = []
     for result in found:
         meta = result["payload"]
         if meta.get("messageId") in shown:
             continue
-        text = _without_seen(meta.get("content") or "", seen)
+        text, ids = _without_seen(meta.get("content") or "", meta.get("messageIds") or [], seen)
         if text:
-            past.append({"text": text, "metadata": meta, "score": result["score"]})
+            past.append({"text": text, "metadata": meta, "score": result["score"], "messageIds": ids or [meta.get("messageId")]})
         if len(past) == chunk_limit:
             break
 
-    for result in documents[:chunk_limit]:
-        meta = result["payload"]
-        text = (meta.get("content") or "").strip()
-        chunks.append({"text": text, "metadata": meta, "score": result["score"]})
-        snippet = f"{text[:280]}..." if len(text) > 280 else text
+    chunks = [{"text": (result["payload"].get("content") or "").strip(), "metadata": result["payload"], "score": result["score"]}
+              for result in documents[:chunk_limit]]
+    # Best first, so trimming to the token budget drops the weakest.
+    return {"chunks": sorted([*chunks, *past], key=lambda c: c["score"], reverse=True)}
+
+
+def build_citations(chunks: list[dict[str, Any]], messages: list[dict[str, Any]], answer: str) -> list[dict[str, Any]]:
+    """Everything the search found, then the recent messages the answer cites. "n" is the number the model was given."""
+    citations = []
+    for n, chunk in enumerate(chunks, start=1):
+        meta, score = chunk["metadata"], round(chunk["score"], 3)
+        if meta.get("sourceType") == "message":
+            # One entry per message in the window, so each is shown under its own sender.
+            citations += [{"sourceType": "message", "n": n, "messageId": message_id, "similarityScore": score} for message_id in chunk["messageIds"]]
+            continue
+        text = chunk["text"]
         citations.append(
             {
                 "sourceType": meta.get("sourceType", "document"),
+                "n": n,
                 "documentId": meta.get("documentId") or meta.get("sourceId"),
                 "name": meta.get("filename", "Document"),
                 "filename": meta.get("filename", "Document"),
                 "page": meta.get("page"),
                 "chunk": meta.get("chunkIndex"),
-                "snippet": snippet,
-                "similarityScore": round(result["score"], 3),
+                "snippet": f"{text[:280]}..." if len(text) > 280 else text,
+                "similarityScore": score,
             }
         )
-
-    return {
-        # Best first, so trimming to the token budget drops the weakest.
-        "chunks": sorted([*chunks, *past], key=lambda c: c["score"], reverse=True),
-        "citations": citations,
-        "passing_count": len(documents),
-    }
+    cited = {int(number) for group in _CITED.findall(answer) for number in re.findall(r"\d+", group)}
+    citable = [m for m in messages if m.get("messageId")]
+    citations += [{"sourceType": "message", "n": n, "messageId": m["messageId"]}
+                  for n, m in enumerate(citable, start=len(chunks) + 1) if n in cited]
+    return citations
 
 
 def _assemble_prompts(state: RagState, chunks: list[dict[str, Any]], messages: list[dict[str, Any]], was_trimmed: bool):
@@ -251,7 +272,7 @@ def _assemble_prompts(state: RagState, chunks: list[dict[str, Any]], messages: l
 
     was_summarized = len(state.get("recent_messages", [])) > len(messages)
     zone = _zone(state.get("time_zone"))
-    history_text = _format_history(messages, was_summarized, zone)
+    history_text = _format_history(messages, was_summarized, zone, first_number=len(chunks) + 1)
     context_text = _format_context(chunks, zone)
 
     user_parts = [
@@ -295,6 +316,8 @@ def build_prompt_node(state: RagState) -> RagState:
     return {
         "system_prompt": sys_prompt,
         "user_prompt": user_prompt,
+        "shown_chunks": chunks,
+        "shown_messages": messages,
         "was_trimmed": was_trimmed,
         "retry_attempts": state.get("retry_attempts", 0),
     }
@@ -309,6 +332,11 @@ def _make_llm(state: RagState) -> ChatGroq:
     )
 
 
+def _sources(state: RagState, answer: str) -> RagState:
+    chunks = state.get("shown_chunks", [])
+    return {"citations": build_citations(chunks, state.get("shown_messages", []), answer), "confidence": compute_confidence(chunks)}
+
+
 async def generate_node(state: RagState) -> RagState:
     llm = _make_llm(state)
     try:
@@ -319,7 +347,7 @@ async def generate_node(state: RagState) -> RagState:
         usage = _usage(resp)
         # The rewrite call is part of what this question cost.
         usage = {key: value + (state.get("rewrite_usage") or {}).get(key, 0) for key, value in usage.items()}
-        return {"answer": resp.content, "usage": usage, "error": None}
+        return {"answer": resp.content, "usage": usage, "error": None, **_sources(state, resp.content)}
     except Exception as exc:
         if is_prompt_too_large(exc) and state.get("retry_attempts", 0) == 0:
             return {"error": "PROMPT_TOO_LARGE"}
@@ -333,6 +361,8 @@ def shrink_and_retry_node(state: RagState) -> RagState:
     return {
         "chunks": reduced_chunks,
         "recent_messages": reduced_msgs,
+        "shown_chunks": reduced_chunks,
+        "shown_messages": reduced_msgs,
         "system_prompt": sys_prompt,
         "user_prompt": user_prompt,
         "was_trimmed": True,
@@ -365,13 +395,13 @@ def build_rag_graph():
 rag_graph = build_rag_graph()
 
 
-def compute_confidence(citations: list[dict[str, Any]], passing_count: int) -> dict[str, Any]:
-    top_scores = [c["similarityScore"] for c in citations if isinstance(c.get("similarityScore"), (int, float)) and c["similarityScore"] >= 0.5][:3]
-    if passing_count <= 0 or not top_scores:
+def compute_confidence(chunks: list[dict[str, Any]]) -> dict[str, Any]:
+    """How well the best matches fit the question. Documents and chat alike; recent messages were not searched for."""
+    top_scores = sorted((chunk["score"] for chunk in chunks), reverse=True)[:3]
+    if not top_scores:
         return {"level": "LOW", "score": 0}
-    avg = sum(top_scores) / len(top_scores)
-    score = round(avg, 2)
-    level = "HIGH" if avg >= 0.75 else "MEDIUM" if avg >= 0.68 else "LOW"
+    score = round(sum(top_scores) / len(top_scores), 2)
+    level = "HIGH" if score >= 0.6 else "MEDIUM" if score >= 0.45 else "LOW"
     return {"level": level, "score": score}
 
 
@@ -412,13 +442,13 @@ async def stream_rag_ask(initial_state: RagState):
         else:
             raise
 
-    confidence = compute_confidence(state.get("citations", []), state.get("passing_count", 0))
+    sources = _sources(state, accumulated)
     yield {
         "event": "complete",
         "data": {
             "answer": accumulated,
-            "confidence": confidence,
-            "sources": state.get("citations", []),
+            "confidence": sources["confidence"],
+            "sources": sources["citations"],
             "model": state.get("model") or settings.groq_model,
             "provider": "groq",
             "promptVersion": settings.prompt_version,

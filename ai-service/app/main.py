@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from app.config import settings
 from app.errors import public_message, redact
-from app.graph import compute_confidence, rag_graph, stream_rag_ask
+from app.graph import rag_graph, stream_rag_ask
 from app.message_index import index_messages
 from app.rag_store import FileRejected, IngestBusy, get_embeddings, ingest_document
 from app.qdrant_store import (
@@ -104,6 +104,7 @@ class DeleteDocumentRequest(BaseModel):
 
 
 class ContextLine(BaseModel):
+    messageId: str = ""
     senderName: str = ""
     text: str = Field(max_length=10000)
 
@@ -220,12 +221,10 @@ async def ask(req: AskRequest, _auth: None = Depends(require_backend_token)):
         raise HTTPException(status_code=503, detail=public_message()) from exc
     except Exception as exc:
         raise HTTPException(status_code=500, detail=public_message()) from exc
-    citations = result.get("citations", [])
-    confidence = compute_confidence(citations, result.get("passing_count", 0))
     return {
         "answer": result.get("answer", ""),
-        "confidence": confidence,
-        "sources": citations,
+        "confidence": result.get("confidence", {"level": "LOW", "score": 0}),
+        "sources": result.get("citations", []),
         "model": initial_state["model"],
         "provider": "groq",
         "promptVersion": settings.prompt_version,

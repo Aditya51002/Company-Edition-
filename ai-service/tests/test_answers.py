@@ -124,4 +124,38 @@ class PromptTests(unittest.TestCase):
                 patch.object(graph, "search_group_messages", return_value=found):
             result = graph.retrieve_node(state("launch?", recent))
         self.assertEqual([c["text"] for c in result["chunks"]], ["Ravi: ship the beta"])
+        self.assertNotIn("citations", result)  # numbered only after the token budget is applied
+
+
+class SourceTests(unittest.IsolatedAsyncioTestCase):
+    async def ask(self, answer, found=(), recent=(), documents=()):
+        llm = model(answer)
+        with patch.object(graph, "embed_query", return_value=[0.0] * 384), patch.object(graph, "search_group_chunks", return_value=list(documents)), \
+                patch.object(graph, "search_group_messages", return_value=list(found)), patch.object(graph, "ChatGroq", return_value=llm):
+            result = await graph.rag_graph.ainvoke(state("What did we decide about the launch?", recent))
+        return result, llm.ainvoke.call_args.args[0][1].content
+
+    async def test_numbers_in_the_prompt_are_the_numbers_of_the_sources(self):
+        document = {"payload": {"documentId": "d1", "filename": "plan.txt", "content": "Launch plan."}, "score": 0.5}
+        hit = past("Ravi: ok\nAsha: agreed", message_id="old", score=0.7)
+        hit["payload"]["messageIds"] = ["before", "old"]
+        recent = [said("Asha", "ship Monday", message_id="r1"), {**said("Collix AI", "noted"), "messageId": None, "type": "ai"},
+                  said("Ravi", "or Tuesday", message_id="r2")]
+        result, user = await self.ask("Monday [Source 3]. Also sources 1 and 4.", found=[hit], recent=recent, documents=[document])
+        self.assertIn("[Source 1 | Earlier chat", user)
+        self.assertIn("[Source 2 | Document: plan.txt]", user)
+        self.assertRegex(user, r"\[Source 3\] \[[^\]]+\] Asha \(member\): ship Monday")
+        self.assertRegex(user, r"\[Source 4\] \[[^\]]+\] Ravi \(member\): or Tuesday")
+        self.assertEqual([(c["n"], c.get("messageId") or c["documentId"]) for c in result["citations"]],
+                         [(1, "before"), (1, "old"), (2, "d1"), (3, "r1"), (4, "r2")])
+        # A recent message the answer does not cite is not listed.
+        result, _ = await self.ask("Monday.", recent=recent)
         self.assertEqual(result["citations"], [])
+
+    async def test_confidence_counts_chat(self):
+        result, _ = await self.ask("x", found=[past("Ravi: ship in May", score=0.65)])
+        self.assertEqual(result["confidence"], {"level": "HIGH", "score": 0.65})
+        result, _ = await self.ask("x", found=[past("Ravi: ship in May", score=0.4)])
+        self.assertEqual(result["confidence"], {"level": "LOW", "score": 0.4})
+        result, _ = await self.ask("x")
+        self.assertEqual(result["confidence"], {"level": "LOW", "score": 0})

@@ -52,6 +52,8 @@ async function parseSseStream(response, onEvent) {
 	return finalData;
 }
 
+const isCitable = (message) => message.type === 'text' && !message.askedAi && !message.deleted;
+
 export function createAiOrchestrator({
 	messages = messageService,
 	detector = capabilityDetector,
@@ -71,6 +73,26 @@ export function createAiOrchestrator({
 		} catch (err) {
 			logger.error('Error in AI orchestrator event listener', { error: err });
 		}
+	}
+
+	// Sender, role, date and text of a chat source come from the database, never from the search index or the model.
+	async function verifiedSources(orgId, groupId, sources) {
+		const messageIds = sources.filter((source) => source.sourceType === 'message').map((source) => String(source.messageId));
+		const found = messageIds.length ? await messages.findSources({ orgId, groupId, messageIds }) : new Map();
+		return sources.flatMap(({ sourceType, n, messageId, similarityScore, ...document }) => {
+			if (sourceType !== 'message') return [{ sourceType, n, similarityScore, ...document }];
+			const message = found.get(String(messageId));
+			if (!message) return [];
+			found.delete(String(messageId));
+			const text = message.message;
+			return [{
+				sourceType, n, similarityScore, messageId: String(message._id),
+				senderName: message.sender?.name || message.sender?.username || 'User',
+				senderRole: message.senderRole || '',
+				sentAt: message.createdAt,
+				snippet: text.length > 280 ? `${text.slice(0, 280)}...` : text,
+			}];
+		});
 	}
 
 	async function answer({ orgId, groupId, question, userId, stream = false, requestId, onEvent, clientMessageId, author, earlier, timeZone = 'UTC' }) {
@@ -135,7 +157,8 @@ export function createAiOrchestrator({
 			workspacePrompt,
 			timeZone,
 			recentMessages: recentMessages.map((m) => ({
-				messageId: m._id?.toString(),
+				// An id marks what may be cited as a source: something a person said, not an AI answer or question.
+				messageId: isCitable(m) ? m._id?.toString() : undefined,
 				senderName: m.sender?.name || m.sender?.username || (m.type === 'ai' ? 'Collix AI' : 'User'),
 				senderRole: m.senderRole || '',
 				sentAt: m.createdAt,
@@ -177,7 +200,10 @@ export function createAiOrchestrator({
 
 		const processingTime = Date.now() - startTime;
 		const confidence = aiResult.confidence || { level: 'LOW', score: 0 };
-		const sources = aiResult.sources || [];
+		const sources = await verifiedSources(orgId, groupId, aiResult.sources || []);
+		// Said by the app, not the model: the answer may rest on chat, which is not a confirmed decision.
+		const usesChat = sources.some((source) => source.sourceType === 'message')
+			|| (!sources.length && recentMessages.some(isCitable));
 		const trimmed = Boolean(aiResult.contextTrimmed) || (aiResult.retryAttempts || 0) > 0;
 
 		const aiMetadata = {
@@ -188,6 +214,7 @@ export function createAiOrchestrator({
 			confidence,
 			citations: sources,
 			sources,
+			usesChat,
 			ai: true,
 			processingTime,
 			retryAttempts: aiResult.retryAttempts || 0,

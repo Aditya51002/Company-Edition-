@@ -9,6 +9,20 @@ function SourceDrawer({ isOpen, onClose, source, documents = [] }) {
 
   if (!source) return null;
 
+  if (source.sourceType === 'message') {
+    return (
+      <Modal isOpen={isOpen} onClose={onClose} size="md" sectionLabel="SOURCE EVIDENCE" title={`Source ${source.n}: chat message`}>
+        <p className="text-sm font-black uppercase tracking-[0.1em] text-groupBlue">
+          {source.senderName}{source.senderRole ? ` (${source.senderRole})` : ''}
+        </p>
+        <p className="mt-1 text-xs text-secondaryText">{new Date(source.sentAt).toLocaleString()}</p>
+        <blockquote className="mt-3 rounded-sm border-2 border-aiPurple/40 bg-[#12101b] p-3 text-sm leading-6 text-primaryText whitespace-pre-wrap">
+          {source.snippet}
+        </blockquote>
+      </Modal>
+    );
+  }
+
   const docName = source.name || source.filename || 'Document';
   const pageLabel = source.page != null ? `Page ${source.page}` : null;
   const chunkLabel = source.chunk != null ? `Chunk ${source.chunk}` : null;

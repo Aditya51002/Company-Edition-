@@ -108,14 +108,26 @@ export function createMessageService({ indexer, logger = defaultLogger } = {}) {
 			.limit(safeLimit)
 			.populate(fromParent('sender', 'name username avatar'))
 			.lean();
-		// Messages that did not record a role when sent get the sender's role of today.
-		const unknown = items.filter((item) => item.sender && !item.senderRole);
-		if (unknown.length) {
-			const members = await GroupMember.find({ orgId, group: groupId, user: { $in: unknown.map((item) => item.sender._id) } }).select('user role').lean();
-			const roles = new Map(members.map((member) => [String(member.user), member.role]));
-			for (const item of unknown) item.senderRole = roles.get(String(item.sender._id));
-		}
+		await addCurrentRoles(orgId, groupId, items);
 		return items.reverse();
+	}
+
+	// Messages that did not record a role when sent get the sender's role of today.
+	async function addCurrentRoles(orgId, groupId, items) {
+		const unknown = items.filter((item) => item.sender && !item.senderRole);
+		if (!unknown.length) return;
+		const members = await GroupMember.find({ orgId, group: groupId, user: { $in: unknown.map((item) => item.sender._id) } }).select('user role').lean();
+		const roles = new Map(members.map((member) => [String(member.user), member.role]));
+		for (const item of unknown) item.senderRole = roles.get(String(item.sender._id));
+	}
+
+	// Who really sent these, what they typed and when. Ids that name no message of this group are simply absent.
+	async function findSources({ orgId, groupId, messageIds }) {
+		const ids = messageIds.filter((id) => /^[a-f0-9]{24}$/i.test(id));
+		const items = await Message.find({ orgId, group: groupId, _id: { $in: ids }, type: 'text', deleted: false, askedAi: { $ne: true } })
+			.populate(fromParent('sender', 'name username')).lean();
+		await addCurrentRoles(orgId, groupId, items);
+		return new Map(items.map((item) => [String(item._id), item]));
 	}
 
 	async function listMessages({ orgId, groupId, requesterId, page = DEFAULT_PAGE, limit = DEFAULT_PAGE_SIZE }) {
@@ -151,7 +163,7 @@ export function createMessageService({ indexer, logger = defaultLogger } = {}) {
 		return message;
 	}
 
-	return { createSystemMessage, createUserMessage, findAskedQuestion, getRecentConversation, listMessages, markMessageRead, requireMembership };
+	return { createSystemMessage, createUserMessage, findAskedQuestion, findSources, getRecentConversation, listMessages, markMessageRead, requireMembership };
 }
 
 const messageService = createMessageService({ indexer: messageIndexer });

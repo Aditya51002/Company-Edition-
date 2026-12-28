@@ -4,6 +4,7 @@ import ReactMarkdown from 'react-markdown';
 import Modal from '../shared/Modal.jsx';
 import SourceDrawer from '../ai/SourceDrawer.jsx';
 import { isSafeLink } from '../../utils/safeLink.js';
+import { sourceTitle } from '../../utils/sources.js';
 
 // An outside image would be fetched as soon as the answer is shown, and its address could carry chat text.
 const markdownComponents = {
@@ -103,12 +104,19 @@ function AIMessage({ messageItem, documents = [] }) {
         <ReactMarkdown components={markdownComponents}>{textContent}</ReactMarkdown>
       </div>
 
+      {meta.usesChat && (
+        <p className="mt-3 rounded-sm border border-warning bg-warning/10 px-2 py-1 text-xs font-bold text-warning">
+          Based on chat messages, not a confirmed decision
+        </p>
+      )}
+
       {/* Sources Collapsible Accordion */}
       {sources.length > 0 && (
         <div className="mt-4 border-t border-aiPurple/40 pt-2.5">
           <button
             type="button"
             onClick={() => setSourcesOpen((prev) => !prev)}
+            aria-expanded={sourcesOpen}
             className="flex items-center gap-1.5 text-[11px] font-black uppercase tracking-[0.16em] text-aiPurple hover:text-aiPurple/80 transition-colors"
           >
             <span>Sources ({sources.length})</span>
@@ -124,7 +132,8 @@ function AIMessage({ messageItem, documents = [] }) {
                   onClick={() => setSelectedSource(src)}
                   className="flex items-center gap-1 rounded-sm border border-aiPurple/60 bg-aiPurple/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-[0.12em] text-primaryText hover:bg-aiPurple/30 transition-colors text-left"
                 >
-                  <span>📄 {src.name || src.filename || 'Document'}</span>
+                  {src.n ? <span className="text-aiPurple">[{src.n}]</span> : null}
+                  <span>{sourceTitle(src)}</span>
                   {src.page ? <span className="text-secondaryText">• Page {src.page}</span> : null}
                   {src.chunk != null ? <span className="text-secondaryText">(Chunk {src.chunk})</span> : null}
                 </button>
@@ -165,7 +174,7 @@ function AIMessage({ messageItem, documents = [] }) {
                 </span>
               </div>
               <p className="mt-2 text-xs leading-5 text-secondaryText">
-                Calculated from top vector candidate similarities. High confidence indicates strong semantic alignment with indexed document text.
+                How closely the best matching documents and chat messages fit the question. It does not say the answer is right.
               </p>
             </div>
 
@@ -178,7 +187,7 @@ function AIMessage({ messageItem, documents = [] }) {
                   <div key={idx} className="rounded-sm border-2 border-border bg-[#0f131b] p-3">
                     <div className="flex items-center justify-between gap-2 mb-1">
                       <span className="text-xs font-black uppercase tracking-[0.1em] text-groupBlue">
-                        📄 {src.name || src.filename} {src.page ? `• Page ${src.page}` : ''} {src.chunk != null ? `(Chunk ${src.chunk})` : ''}
+                        {src.n ? `[${src.n}] ` : ''}{sourceTitle(src)} {src.page ? `• Page ${src.page}` : ''} {src.chunk != null ? `(Chunk ${src.chunk})` : ''}
                       </span>
                       {typeof src.similarityScore === 'number' && (
                         <span className="text-[10px] font-mono font-bold text-aiPurple">
