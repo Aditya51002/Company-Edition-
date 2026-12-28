@@ -18,8 +18,7 @@ import GroupDetailsPanel from '../components/groups/GroupDetailsPanel.jsx';
 import MemberList from '../components/groups/MemberList.jsx';
 import Modal from '../components/shared/Modal.jsx';
 
-function GroupChatPage() {
-  const { groupId } = useParams();
+function GroupChat({ groupId, detailsCollapsed, setDetailsCollapsed }) {
   const navigate = useNavigate();
   const { user: currentUser } = useAuth();
   const { socket, isConnected } = useSocket();
@@ -32,7 +31,6 @@ function GroupChatPage() {
 
   const [isDocumentsModalOpen, setIsDocumentsModalOpen] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [detailsCollapsed, setDetailsCollapsed] = useState(false);
 
   const {
     documents,
@@ -427,6 +425,13 @@ function GroupChatPage() {
       )}
     </div>
   );
+}
+
+// A new page for each group: a reply that comes late belongs to the page that asked, not to the group now open.
+function GroupChatPage() {
+  const { groupId } = useParams();
+  const [detailsCollapsed, setDetailsCollapsed] = useState(false);
+  return <GroupChat key={groupId} groupId={groupId} detailsCollapsed={detailsCollapsed} setDetailsCollapsed={setDetailsCollapsed} />;
 }
 
 export default GroupChatPage;
