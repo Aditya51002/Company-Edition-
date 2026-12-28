@@ -23,6 +23,9 @@ const organizationSchema = new Schema(
 		// See aiSwitch.service.js.
 		aiRun: { type: Number, default: 0 },
 		aiResume: { type: Boolean },
+		// Set while the company's search data must still be deleted. See searchData.service.js.
+		searchDeletionAskedAt: { type: Date },
+		searchDeletedAt: { type: Date },
 	},
 	{ timestamps: true }
 );

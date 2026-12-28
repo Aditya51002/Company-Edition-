@@ -1,4 +1,5 @@
 import orgService from '../services/org.service.js';
+import { requestSearchDataDeletion } from '../services/searchData.service.js';
 import { toAccountDto } from '../mappers/user.mapper.js';
 import asyncHandler from '../utils/asyncHandler.js';
 import { created, success } from '../utils/response.js';
@@ -12,6 +13,7 @@ function toOrganizationDto(organization) {
 			allowEmployeeGroupCreation: organization.settings?.allowEmployeeGroupCreation !== false,
 			aiEnabled: organization.settings?.aiEnabled !== false,
 		},
+		searchData: { deletionPending: Boolean(organization.searchDeletionAskedAt), deletedAt: organization.searchDeletedAt || null },
 	};
 }
 
@@ -38,6 +40,11 @@ const getOrganization = asyncHandler(async (req, res) => {
 const updateOrganization = asyncHandler(async (req, res) => {
 	const organization = await orgService.updateOrganization({ ...context(req), ...req.body });
 	return success(res, { message: 'Company updated', data: { organization: toOrganizationDto(organization) } });
+});
+
+const deleteSearchData = asyncHandler(async (req, res) => {
+	const organization = toOrganizationDto(await requestSearchDataDeletion(context(req)));
+	return success(res, { message: organization.searchData.deletionPending ? 'The deletion is not finished yet. It is tried again until it is done.' : 'Search data deleted', data: { organization } });
 });
 
 const listUsers = asyncHandler(async (req, res) => {
@@ -97,6 +104,7 @@ export {
 	bulkCreateUsers,
 	createUser,
 	deactivateUser,
+	deleteSearchData,
 	getOrganization,
 	getUser,
 	listAuditLog,

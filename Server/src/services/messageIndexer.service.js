@@ -78,7 +78,7 @@ export function createMessageIndexer({ batchSize = 16, delayMs = 2000, sweepMs =
 			const response = await fetch(`${AI_SERVICE_URL}/index-messages`, {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json', 'X-AI-Service-Token': process.env.AI_SERVICE_TOKEN || '' },
-				body: JSON.stringify({ orgId: String(next.orgId), groupId: String(next.group), messages }),
+				body: JSON.stringify({ orgId: String(next.orgId), groupId: String(next.group), messages, aiRun: work.run }),
 				signal: AbortSignal.timeout(60_000),
 			});
 			if (!(await work.isCurrent())) continue; // turned off meanwhile: the messages stay waiting
@@ -90,6 +90,11 @@ export function createMessageIndexer({ batchSize = 16, delayMs = 2000, sweepMs =
 			}
 			if (!response.ok) throw new Error(`Message indexing failed (${response.status})`);
 			await Message.updateMany({ orgId: next.orgId, group: next.group, _id: { $in: ids } }, { $unset: { indexPending: 1 }, $set: { indexedAt: new Date() } }, { timestamps: false });
+			if (!(await work.isCurrent())) {
+				// Search data deleted while this was being marked: the mark would hide that these are gone from the index.
+				await Message.updateMany({ orgId: next.orgId, _id: { $in: ids } }, { $unset: { indexedAt: 1 }, $set: { indexPending: true } }, { timestamps: false });
+				continue;
+			}
 			indexed += ids.length;
 		}
 	}

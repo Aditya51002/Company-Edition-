@@ -120,6 +120,7 @@ export function createDocumentProcessor({ queue = queueProvider, provider = stor
 					mimeType: document.mimeType || '',
 					storageUrl: signedUrlFor(provider, document.storage, INGEST_URL_TTL_SECONDS),
 					contentBase64,
+					aiRun: work.run,
 				}),
 				signal: AbortSignal.timeout(INGEST_TIMEOUT_MS),
 			});
@@ -151,6 +152,8 @@ export function createDocumentProcessor({ queue = queueProvider, provider = stor
 			};
 
 			await document.save();
+			// Search data deleted while this was being saved: "ready" would hide that it is gone from the index.
+			if (!(await work.isCurrent())) return await backToWaiting(document);
 
 			broadcastDocumentStatus({
 				documentId: document._id,

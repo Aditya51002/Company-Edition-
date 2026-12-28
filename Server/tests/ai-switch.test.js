@@ -9,6 +9,7 @@ import Message from '../src/models/Message.js';
 import storageProvider from '../src/providers/storage/storage.provider.js';
 import aiOrchestrator from '../src/services/rag/aiOrchestrator.service.js';
 import messageIndexer from '../src/services/messageIndexer.service.js';
+import { sweep } from '../src/services/searchData.service.js';
 import { backfillMessageIndex } from '../scripts/backfill-message-index.js';
 
 const PASSWORD = 'correct-horse-1';
@@ -119,7 +120,8 @@ test('with AI off nothing but deletions reaches the AI service, and chat and upl
 	assert.notEqual(await status(a, file), 'failed');
 
 	assert.ok((await request(app).delete(`/api/v1/documents/${kept}`).set(auth(a))).status < 300);
-	assert.deepEqual([...new Set(calls.map((call) => call.path))], ['/delete-document']);
+	assert.equal((await request(app).delete('/api/v1/org/search-data').set(auth(a))).status, 200);
+	assert.deepEqual([...new Set(calls.map((call) => call.path))], ['/delete-document', '/delete-company']);
 });
 
 test('what waited is processed when AI is turned on again', async () => {
@@ -212,4 +214,98 @@ test('turned off while messages and a file are being processed: both wait, then 
 		});
 		calls = [];
 	}
+});
+
+const erase = (who) => request(app).delete('/api/v1/org/search-data').set(auth(who));
+const quiet = { info() {}, warn() {}, error() {}, debug() {} };
+const indexed = async (who, file) => await status(who, file) === 'ready' && await unindexed(who) === 0;
+
+test('only an owner or admin can delete the search data, and only while AI is off', async () => {
+	const a = await company();
+	const admin = await person(a, 'admin', 'org_admin');
+	assert.equal((await erase(a)).status, 409);
+	await turn(a, false);
+	for (const role of ['employee', 'dept_manager']) assert.equal((await erase(await person(a, role, role))).status, 403, role);
+	assert.equal((await request(app).delete('/api/v1/org/search-data')).status, 401);
+	assert.deepEqual(paths(), []);
+	assert.equal((await erase(admin)).status, 200);
+	assert.deepEqual(calls.map(({ path, body }) => [path, body.orgId, body.aiRun]), [['/delete-company', a.orgId, 2]]);
+	const actions = async () => (await AuditLog.find({ orgId: a.orgId, action: /^search_data/ }).lean()).map((entry) => [entry.action, Boolean(entry.actorId)]);
+	await until(async () => (await actions()).length === 2);
+	assert.deepEqual((await actions()).sort(), [['search_data.deleted', false], ['search_data.deletion_requested', true]]);
+});
+
+test('off, delete, on: everything is indexed again, and the other company never notices', async () => {
+	const [a, b] = [await company(), await company()];
+	const files = [];
+	for (const who of [a, b]) { await say(who, 'the old message'); files.push(await upload(who)); }
+	await messageIndexer.run();
+	await until(async () => await indexed(a, files[0]) && await indexed(b, files[1]));
+	const text = (await Message.findOne({ orgId: a.orgId, type: 'text' }).lean())._id.toString();
+
+	await turn(a, false);
+	const res = await erase(a);
+	assert.equal(res.body.data.organization.searchData.deletionPending, false);
+	assert.ok(res.body.data.organization.searchData.deletedAt);
+	assert.equal(await unindexed(a), 1);
+	assert.equal(await status(a, files[0]), 'uploaded');
+	assert.equal(await Message.countDocuments({ orgId: a.orgId }), 1, 'the message itself stays');
+	assert.ok(await indexed(b, files[1]));
+	assert.equal((await ask(b)).status, 200);
+
+	calls = [];
+	await turn(a, true);
+	await until(() => indexed(a, files[0]));
+	const sent = calls.filter((call) => call.path === '/index-messages').flatMap((call) => call.body.messages.map((message) => message.messageId));
+	assert.deepEqual(sent, [text]);
+	assert.ok(calls.every((call) => call.body.orgId === a.orgId));
+	assert.ok(calls.every((call) => call.body.aiRun === 2), 'newer than the deletion');
+});
+
+test('while Qdrant is down the deletion waits, is shown as not finished, and is tried again', async () => {
+	const a = await company();
+	await turn(a, false);
+	replies['/delete-company'] = () => json({}, 503);
+	const res = await erase(a);
+	assert.equal(res.status, 200);
+	assert.equal(res.body.data.organization.searchData.deletionPending, true);
+	assert.match(res.body.message, /not finished/);
+	const on = await request(app).patch('/api/v1/org').set(auth(a)).send({ settings: { aiEnabled: true } });
+	assert.equal(on.status, 409);
+	replies['/delete-company'] = () => { throw new Error('connect ECONNREFUSED'); };
+	await sweep(quiet);
+	const pending = async () => (await request(app).get('/api/v1/org').set(auth(a))).body.data.organization.searchData.deletionPending;
+	assert.equal(await pending(), true);
+	replies = {};
+	await sweep(quiet);
+	assert.equal(await pending(), false);
+	await turn(a, true);
+});
+
+test('work still running when the data is deleted does not count as indexed', async () => {
+	const a = await company();
+	await say(a, 'caught in between');
+	// The switch, the deletion and the new marks all happen between the AI service's answer and the backend's own mark.
+	const updateMany = Message.updateMany;
+	let once = true;
+	Message.updateMany = function patched(filter, update, ...rest) {
+		if (!once || !update.$set?.indexedAt) return updateMany.call(this, filter, update, ...rest);
+		once = false;
+		return (async () => {
+			await turn(a, false);
+			await erase(a);
+			return updateMany.call(this, filter, update, ...rest);
+		})();
+	};
+	try { await messageIndexer.run(); } finally { Message.updateMany = updateMany; }
+	assert.equal(once, false);
+	assert.equal(await unindexed(a), 1);
+
+	await turn(a, true);
+	replies['/ingest'] = async () => { await turn(a, false); await erase(a); return json(answers['/ingest']); };
+	const file = await upload(a);
+	await until(async () => paths(a).includes('/delete-company') && await status(a, file) === 'uploaded');
+	replies = {};
+	await turn(a, true);
+	await until(async () => { await sweep(quiet); return indexed(a, file); });
 });

@@ -13,6 +13,16 @@
 - AI settings of a group saved while AI is off get their prompt at the first question afterwards.
 - The switch has its own button. In the form next to it, an old page saving a new name would turn AI back on.
 
+**Deleting the search data.**
+- Only while AI is off, by an owner or admin, after typing the workspace URL. It removes every point of the company, chat and files. Messages and files stay in MongoDB and file storage.
+- The filter is `orgId` alone. An empty one is refused in the AI service, both by the request check and by the function itself.
+- The request is stored on the company (`searchDeletionAskedAt`) before anything is deleted. If it fails, a sweep tries again each minute and the settings page says it is not finished. AI cannot be turned on until it is.
+- **A batch still running cannot put data back.** Asking for the deletion raises `aiRun`. Every write carries the number it started with, and the AI service refuses one that is older than the deletion. It checks before each batch, under a lock per company.
+- The backend looks at `isCurrent()` once more after marking a message or file as indexed, and takes the mark back if a deletion came in between.
+- Afterwards everything counts as not indexed, so turning AI on indexes all of it again.
+
 **Trade-offs.** One small database read before and after each AI call. Work already sent to the AI service finishes there. With several servers, streamed text on another server stops at the end of the answer instead of at once.
 
-**Revisit when** there are several servers.
+A company with many messages needs time to be indexed again. Points from before `orgId` was stored are not found by the filter: run `ai-service/scripts/backfill_org_id.py` first.
+
+**Revisit when** there are several servers or several copies of the AI service: the lock and the last deletion are kept in memory.

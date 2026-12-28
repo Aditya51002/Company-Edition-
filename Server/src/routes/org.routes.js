@@ -6,6 +6,7 @@ import {
 	bulkCreateUsers,
 	createUser,
 	deactivateUser,
+	deleteSearchData,
 	getOrganization,
 	getUser,
 	listAuditLog,
@@ -36,6 +37,9 @@ router.get('/org', authenticate, getOrganization);
 
 /** PATCH /api/v1/org — rename the company or change its settings. */
 router.patch('/org', authenticate, requireOrgPermission('MANAGE_ORG_SETTINGS'), validate({ body: validateOrgUpdate }), updateOrganization);
+
+/** DELETE /api/v1/org/search-data — everything the search index holds for the company. Only while AI is off. */
+router.delete('/org/search-data', authenticate, requireOrgPermission('MANAGE_ORG_SETTINGS'), deleteSearchData);
 
 /** GET /api/v1/org/users — paginated employee directory with filters. */
 router.get('/org/users', ...manageUsers, validate({ query: validateUserListQuery }), listUsers);

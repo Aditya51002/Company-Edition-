@@ -1,7 +1,10 @@
 import hashlib
 import logging
 import math
+import threading
 import uuid
+from collections import defaultdict
+from contextlib import contextmanager
 from functools import lru_cache
 from typing import Any
 
@@ -27,6 +30,26 @@ class QdrantConfigurationError(RuntimeError):
 
 class QdrantUnavailableError(RuntimeError):
     pass
+
+
+class CompanyDataDeleted(RuntimeError):
+    """The company deleted its search data after this work began."""
+
+
+# Work that began before a deletion must not write after it. ai_run is the company's counter in the backend: a deletion
+# raises it, and later work carries the new number. A lock per company, so a long deletion holds up nobody else.
+# shortcut: known to this process only, keep it in a shared store if several copies of this service ever run.
+# A restart forgets it, but also ends the work it guards against.
+_company_locks: defaultdict[str, threading.Lock] = defaultdict(threading.Lock)
+_deleted_at_run: dict[str, int] = {}
+
+
+@contextmanager
+def _writing(org_id: str, ai_run: int):
+    with _company_locks[str(org_id)]:
+        if ai_run < _deleted_at_run.get(str(org_id), 0):
+            raise CompanyDataDeleted("The company deleted its search data")
+        yield
 
 
 def _classify_qdrant_error(exc: Exception, action: str) -> None:
@@ -252,6 +275,7 @@ def upsert_document_chunks(
     document_id: str,
     chunks: list[dict[str, Any]],
     embeddings: list[list[float]],
+    ai_run: int = 0,
 ) -> list[str]:
     if not org_id or not group_id or not document_id:
         raise ValueError("org_id, group_id and document_id are required for vector insertion")
@@ -284,11 +308,12 @@ def upsert_document_chunks(
         client = get_qdrant_client()
         old_ids = set(_scroll_point_ids(client, org_id, group_id, document_id))
         for start in range(0, len(points), BATCH_SIZE):
-            client.upsert(
-                collection_name=collection_name,
-                points=points[start : start + BATCH_SIZE],
-                wait=True,
-            )
+            with _writing(org_id, ai_run):
+                client.upsert(
+                    collection_name=collection_name,
+                    points=points[start : start + BATCH_SIZE],
+                    wait=True,
+                )
             sent = start + BATCH_SIZE
         stale_ids = old_ids.difference(point_ids)
         if stale_ids:
@@ -326,11 +351,28 @@ def delete_document_vectors(*, org_id: str, group_id: str, document_id: str) -> 
         _classify_qdrant_error(exc, "Qdrant document deletion failed")
 
 
+def delete_company_vectors(*, org_id: str, ai_run: int) -> None:
+    """Everything of one company, chat and files. The only filter without a group, so it is built here and nowhere else."""
+    org_id = str(org_id or "").strip()
+    if not org_id:
+        raise ValueError("org_id is required: without it this would delete other companies' data")
+    _, _, collection_name = _require_qdrant_settings()
+    only_company = models.Filter(must=[models.FieldCondition(key=ORG_FIELD, match=models.MatchValue(value=org_id))])
+    with _company_locks[org_id]:
+        _deleted_at_run[org_id] = max(ai_run, _deleted_at_run.get(org_id, 0))
+        try:
+            get_qdrant_client().delete(
+                collection_name=collection_name, points_selector=models.FilterSelector(filter=only_company), wait=True
+            )
+        except Exception as exc:
+            _classify_qdrant_error(exc, "Qdrant company deletion failed")
+
+
 def _is_message() -> models.FieldCondition:
     return models.FieldCondition(key=SOURCE_FIELD, match=models.MatchValue(value="message"))
 
 
-def upsert_messages(*, org_id: str, group_id: str, items: list[dict[str, Any]], embeddings: list[list[float]]) -> None:
+def upsert_messages(*, org_id: str, group_id: str, items: list[dict[str, Any]], embeddings: list[list[float]], ai_run: int = 0) -> None:
     if not org_id or not group_id:
         raise ValueError("org_id and group_id are required for vector insertion")
     if len(items) != len(embeddings):
@@ -346,7 +388,8 @@ def upsert_messages(*, org_id: str, group_id: str, items: list[dict[str, Any]], 
         for item, vector in zip(items, embeddings)
     ]
     try:
-        get_qdrant_client().upsert(collection_name=collection_name, points=points, wait=True)
+        with _writing(org_id, ai_run):
+            get_qdrant_client().upsert(collection_name=collection_name, points=points, wait=True)
     except Exception as exc:
         _classify_qdrant_error(exc, "Qdrant message upsert failed")
 

@@ -33,7 +33,7 @@ def _line(entry: dict) -> str:
     return chat_line(entry["senderName"], entry["text"])
 
 
-def _index(org_id: str, group_id: str, messages: list[dict]) -> None:
+def _index(org_id: str, group_id: str, messages: list[dict], ai_run: int) -> None:
     items, texts = [], []
     for message in messages:
         before = [_line({**n, "text": n["text"][:NEIGHBOUR_CHARS]}) for n in message["before"]]
@@ -50,10 +50,10 @@ def _index(org_id: str, group_id: str, messages: list[dict]) -> None:
             # In the order of the lines above, so each can be shown as a source under its real sender.
             "messageIds": [*(n.get("messageId", "") for n in message["before"]), message["messageId"], *(n.get("messageId", "") for n in message["after"])],
         })
-    upsert_messages(org_id=org_id, group_id=group_id, items=items, embeddings=_embed(texts))
+    upsert_messages(org_id=org_id, group_id=group_id, items=items, embeddings=_embed(texts), ai_run=ai_run)
 
 
-async def index_messages(org_id: str, group_id: str, messages: list[dict]) -> int:
+async def index_messages(org_id: str, group_id: str, messages: list[dict], ai_run: int = 0) -> int:
     global _busy
     if _busy or rag_store._active:  # while a file is processed, messages wait
         raise IngestBusy()
@@ -63,7 +63,7 @@ async def index_messages(org_id: str, group_id: str, messages: list[dict]) -> in
         global _busy
         _busy = False
 
-    work = asyncio.get_running_loop().run_in_executor(_worker, _index, org_id, group_id, messages)
+    work = asyncio.get_running_loop().run_in_executor(_worker, _index, org_id, group_id, messages, ai_run)
     work.add_done_callback(lambda finished: finished.cancelled() or finished.exception())
     work.add_done_callback(done)
     await asyncio.shield(work)
