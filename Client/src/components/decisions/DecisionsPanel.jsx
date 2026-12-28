@@ -12,10 +12,11 @@ const smallButton = 'border-2 border-border bg-background px-2 py-1 text-xs font
 
 function Decision({ decision, onWithdraw }) {
   const { statement, status, replaces, replacedBy, withdrawnBy, withdrawnAt, withdrawReason } = decision;
+  const isCurrent = status === 'active';
   return (
-    <li className={`border-2 bg-[#11161f] px-3 py-2 ${status === 'active' ? 'border-groupBlue' : 'border-border'}`}>
+    <li className={`px-3 py-2 ${isCurrent ? 'border-2 border-groupBlue bg-[#11161f]' : 'border border-border/40'}`}>
       {ENDED[status] && <p className="mb-1 text-[10px] font-black uppercase tracking-[0.14em] text-secondaryText">{ENDED[status]}</p>}
-      <p className="whitespace-pre-wrap text-sm leading-6 text-primaryText [overflow-wrap:anywhere]">{statement}</p>
+      <p className={`whitespace-pre-wrap [overflow-wrap:anywhere] ${isCurrent ? 'text-sm leading-6 text-primaryText' : 'text-xs leading-5 text-secondaryText'}`}>{statement}</p>
       <div className="mt-1 space-y-1 text-xs text-secondaryText [overflow-wrap:anywhere]">
         <p>{confirmedLine(decision)}, {formatWhen(decision.confirmedAt)}</p>
         {replaces && <p>Replaces: “{replaces.statement}”</p>}
