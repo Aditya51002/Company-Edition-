@@ -54,6 +54,13 @@ async function parseSseStream(response, onEvent) {
 
 const isCitable = (message) => message.type === 'text' && !message.askedAi && !message.deleted;
 
+// "[Source 3]", "Sources 1 and 3": read the same way as _CITED in the ai-service (graph.py).
+const CITED = /sources?\s*#?\s*(\d{1,3}(?:\s*(?:,|and|&)\s*\d{1,3})*)/gi;
+function citesOneOf(text, sources) {
+	const numbers = [...text.matchAll(CITED)].flatMap(([, list]) => list.match(/\d+/g).map(Number));
+	return sources.some((source) => numbers.includes(source.n));
+}
+
 export function createAiOrchestrator({
 	messages = messageService,
 	detector = capabilityDetector,
@@ -202,8 +209,9 @@ export function createAiOrchestrator({
 		const confidence = aiResult.confidence || { level: 'LOW', score: 0 };
 		const sources = await verifiedSources(orgId, groupId, aiResult.sources || []);
 		// Said by the app, not the model: the answer may rest on chat, which is not a confirmed decision.
+		// An answer that names no source may rest on the recent chat it was given, so it is labelled too.
 		const usesChat = sources.some((source) => source.sourceType === 'message')
-			|| (!sources.length && recentMessages.some(isCitable));
+			|| (recentMessages.some(isCitable) && !citesOneOf(answerText, sources));
 		const trimmed = Boolean(aiResult.contextTrimmed) || (aiResult.retryAttempts || 0) > 0;
 
 		const aiMetadata = {
