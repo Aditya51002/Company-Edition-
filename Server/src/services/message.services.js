@@ -108,6 +108,13 @@ export function createMessageService({ indexer, logger = defaultLogger } = {}) {
 			.limit(safeLimit)
 			.populate(fromParent('sender', 'name username avatar'))
 			.lean();
+		// Messages that did not record a role when sent get the sender's role of today.
+		const unknown = items.filter((item) => item.sender && !item.senderRole);
+		if (unknown.length) {
+			const members = await GroupMember.find({ orgId, group: groupId, user: { $in: unknown.map((item) => item.sender._id) } }).select('user role').lean();
+			const roles = new Map(members.map((member) => [String(member.user), member.role]));
+			for (const item of unknown) item.senderRole = roles.get(String(item.sender._id));
+		}
 		return items.reverse();
 	}
 

@@ -69,6 +69,7 @@ class AskOptions(BaseModel):
     temperature: float | None = Field(default=None, ge=0, le=1)
     maxTokens: int | None = Field(default=None, ge=1, le=4096)
     similarityThreshold: float | None = Field(default=None, ge=0, le=1)
+    messageSimilarityThreshold: float | None = Field(default=None, ge=0, le=1)
     candidateLimit: int | None = Field(default=None, ge=1, le=50)
     contextChunkLimit: int | None = Field(default=None, ge=1, le=12)
 
@@ -87,6 +88,7 @@ class AskRequest(BaseModel):
     groupName: str = ""
     workspacePrompt: str = ""
     recentMessages: list[dict[str, Any]] = Field(default_factory=list)
+    timeZone: str = Field(default="UTC", max_length=64)
     stream: bool = False
     options: AskOptions = Field(default_factory=AskOptions)
 
@@ -188,10 +190,12 @@ async def ask(req: AskRequest, _auth: None = Depends(require_backend_token)):
         "group_name": req.groupName,
         "workspace_prompt": req.workspacePrompt,
         "recent_messages": req.recentMessages,
+        "time_zone": req.timeZone,
         "model": opts.model or settings.groq_model,
         "temperature": settings.ai_temperature if opts.temperature is None else opts.temperature,
         "max_tokens": opts.maxTokens or settings.ai_max_tokens,
         "similarity_threshold": settings.ai_similarity_threshold if opts.similarityThreshold is None else opts.similarityThreshold,
+        "message_threshold": settings.ai_message_similarity_threshold if opts.messageSimilarityThreshold is None else opts.messageSimilarityThreshold,
         "candidate_limit": opts.candidateLimit or settings.ai_candidate_limit,
         "context_chunk_limit": opts.contextChunkLimit or settings.ai_context_chunk_limit,
     }

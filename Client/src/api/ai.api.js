@@ -9,6 +9,7 @@ export const aiApi = {
       stream,
       requestId,
       clientMessageId,
+      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     });
     return response.data?.data || response.data;
   },

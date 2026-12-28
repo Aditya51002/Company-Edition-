@@ -111,9 +111,9 @@ test('only a group owner may assign admin', async () => {
 });
 
 // 0.4 Browser-controlled AI settings
-test('REST ask body keeps only groupId, question, stream, requestId, clientMessageId', () => {
+test('REST ask body keeps only groupId, question, stream, requestId, clientMessageId, timeZone', () => {
 	const body = validateAiAskBody({ groupId, question: 'q', stream: true, requestId: 'r1', clientMessageId: 'abcdef-0001', options: { model: 'evil' }, assistantName: 'Evil' });
-	assert.deepEqual(Object.keys(body).sort(), ['clientMessageId', 'groupId', 'question', 'requestId', 'stream']);
+	assert.deepEqual(Object.keys(body).sort(), ['clientMessageId', 'groupId', 'question', 'requestId', 'stream', 'timeZone']);
 	assert.throws(() => validateAiAskBody({ groupId, question: 'q', requestId: 'x'.repeat(65) }), (error) => error.statusCode === 400);
 	assert.throws(() => validateAiAskBody({ groupId, question: 'q', stream: 'yes' }), (error) => error.statusCode === 400);
 });

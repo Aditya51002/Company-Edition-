@@ -73,7 +73,7 @@ export function createAiOrchestrator({
 		}
 	}
 
-	async function answer({ orgId, groupId, question, userId, stream = false, requestId, onEvent, clientMessageId, author, earlier }) {
+	async function answer({ orgId, groupId, question, userId, stream = false, requestId, onEvent, clientMessageId, author, earlier, timeZone = 'UTC' }) {
 		const startTime = Date.now();
 
 		const emitEvent = (event, data) => emit(onEvent, event, data);
@@ -119,6 +119,7 @@ export function createAiOrchestrator({
 			temperature: AI_CONFIG.temperature,
 			maxTokens: authResult.maxTokens || AI_CONFIG.maxTokens,
 			similarityThreshold: AI_CONFIG.retrieval.similarityThreshold,
+			messageSimilarityThreshold: AI_CONFIG.retrieval.messageSimilarityThreshold,
 			candidateLimit: AI_CONFIG.retrieval.candidateLimit,
 			contextChunkLimit: AI_CONFIG.retrieval.contextChunkLimit,
 		};
@@ -132,8 +133,12 @@ export function createAiOrchestrator({
 			question: question.trim(),
 			groupName,
 			workspacePrompt,
+			timeZone,
 			recentMessages: recentMessages.map((m) => ({
+				messageId: m._id?.toString(),
 				senderName: m.sender?.name || m.sender?.username || (m.type === 'ai' ? 'Collix AI' : 'User'),
+				senderRole: m.senderRole || '',
+				sentAt: m.createdAt,
 				type: m.type,
 				message: m.message || '',
 			})),

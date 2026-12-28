@@ -71,10 +71,10 @@ export function registerChatSocketHandlers({
 		return payload;
 	});
 
-	register(SOCKET_EVENTS.AI_ASK, async ({ groupId, question, stream = true, requestId, clientMessageId }) => {
+	register(SOCKET_EVENTS.AI_ASK, async ({ groupId, question, stream = true, requestId, clientMessageId, timeZone }) => {
 		const roomId = validateSocketObjectId(groupId, 'Group ID');
 		validateAiQuestion(question);
-		validateAiClientOptions({ stream, requestId, clientMessageId });
+		validateAiClientOptions({ stream, requestId, clientMessageId, timeZone });
 		await assertAccountActive(orgId, userId);
 		await groupService.verifyMemberAccess({ orgId, groupId: roomId, userId });
 		const room = groupRoom(roomId);
@@ -88,6 +88,7 @@ export function registerChatSocketHandlers({
 				stream,
 				requestId,
 				clientMessageId,
+				timeZone,
 				author: socket.user,
 				onEvent: ({ event, data }) => {
 					if (event === SOCKET_EVENTS.AI_THINKING || event === 'ai:thinking') {

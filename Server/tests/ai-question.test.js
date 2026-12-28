@@ -206,3 +206,21 @@ test('a client cannot mark its own message as a question, and questions never re
 	assert.equal(question.indexPending, undefined);
 	assert.equal(question.indexedAt, undefined);
 });
+
+test('recent messages are sent with id, role and date, and the reader\'s time zone', async () => {
+	const c = await company();
+	await request(app).post(`/api/v1/groups/${c.group}/messages`).set(auth(c)).send({ message: 'the meeting moved to Monday' });
+	const res = await ask(c, { timeZone: 'Asia/Kolkata' });
+	assert.equal(res.status, 200);
+	const [sent] = asks();
+	const [first] = await stored(c);
+	assert.equal(sent.timeZone, 'Asia/Kolkata');
+	assert.equal(sent.orgId, c.orgId);
+	assert.deepEqual(sent.recentMessages, [{ messageId: String(first._id), senderName: 'Asha', senderRole: 'owner', sentAt: first.createdAt.toISOString(), type: 'text', message: 'the meeting moved to Monday' }]);
+	// A message from before roles were recorded gets the current role.
+	await Message.updateOne({ _id: first._id, orgId: c.orgId }, { $unset: { senderRole: 1 } });
+	aiCalls.length = 0;
+	await ask(c, { question: 'And who decided that?' });
+	assert.equal(asks()[0].recentMessages[0].senderRole, 'owner');
+	assert.equal((await ask(c, { timeZone: 'nowhere at all!' })).status, 400);
+});
