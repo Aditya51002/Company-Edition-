@@ -4,7 +4,7 @@ import GroupMember from '../models/GroupMember.js';
 import User from '../models/User.js';
 import toNotificationDto from '../mappers/notification.mapper.js';
 import eventBus from './eventBus.service.js';
-import { getIO } from '../socket/index.js';
+import { getIO } from '../socket/io.js';
 import { NOTIFICATION_CATEGORIES, NOTIFICATION_PRIORITY, NOTIFICATION_STATUS, NOTIFICATION_TYPES } from '../constants/notificationCategories.js';
 import defaultLogger from '../utils/logger.js';
 import { fromParent } from '../models/plugins/requireOrgFilter.js';

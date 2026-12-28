@@ -1,6 +1,6 @@
-import { confirmDecision, listDecisions, replaceDecision, withdrawDecision } from '../services/decision.service.js';
+import { confirmDecision, dismissOffer, listDecisions, replaceDecision, withdrawDecision } from '../services/decision.service.js';
 import asyncHandler from '../utils/asyncHandler.js';
-import { created, paginated, success } from '../utils/response.js';
+import { created, noContent, paginated, success } from '../utils/response.js';
 
 const context = (req) => ({ ...req.body, ...req.params, orgId: req.auth.orgId, actor: req.user, ip: req.ip });
 
@@ -14,6 +14,11 @@ export const confirm = asyncHandler(async (req, res) => {
 	return isNew
 		? created(res, { message: 'Decision saved', data: { decision } })
 		: success(res, { message: 'This message is already a decision', data: { decision } });
+});
+
+export const dismiss = asyncHandler(async (req, res) => {
+	await dismissOffer(context(req));
+	return noContent(res);
 });
 
 export const replace = asyncHandler(async (req, res) => created(res, { message: 'Decision replaced', data: await replaceDecision(context(req)) }));

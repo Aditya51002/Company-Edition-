@@ -5,7 +5,7 @@ import { AiOffError, ConflictError, DependencyError, ValidationError, WorkspaceP
 import defaultLogger, { assertLogger } from '../../utils/logger.js';
 import { isPublicError, toPublicError } from '../../utils/publicError.js';
 import { AI_CONFIG } from '../../config/ai.config.js';
-import { getIO } from '../../socket/index.js';
+import { getIO } from '../../socket/io.js';
 import eventBus from '../eventBus.service.js';
 import { validateClientMessageId } from '../../validators/message.validator.js';
 import { startAiQuestion } from '../rateLimit.service.js';

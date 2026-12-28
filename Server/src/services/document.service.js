@@ -12,7 +12,7 @@ import { GROUP_ROLES, isOrgAdmin } from '../constants/roles.js';
 import { requireOrgGroup } from './orgScope.service.js';
 import defaultLogger, { assertLogger } from '../utils/logger.js';
 import eventBus from './eventBus.service.js';
-import { getIO } from '../socket/index.js';
+import { getIO } from '../socket/io.js';
 import { SOCKET_EVENTS } from '../utils/socket.utils.js';
 import { fromParent } from '../models/plugins/requireOrgFilter.js';
 import audit from './audit.service.js';

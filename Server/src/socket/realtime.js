@@ -1,5 +1,7 @@
+import GroupMember from '../models/GroupMember.js';
+import { GROUP_PERMISSIONS } from '../constants/permissions.js';
 import { SOCKET_EVENTS } from '../utils/socket.utils.js';
-import { getIO } from './index.js';
+import { getIO } from './io.js';
 
 // Server-initiated socket actions. No-ops when the socket server is not running (tests, scripts).
 
@@ -13,6 +15,15 @@ export function revokeUserSessions(userId, reason = 'revoked') {
 
 export function announceAiSetting(orgId, enabled) {
 	getIO()?.to(`org:${orgId}`).emit(SOCKET_EVENTS.AI_SETTING, { enabled });
+}
+
+// To the people who may confirm decisions now, each by their own room: the group's room has members in it.
+export async function announceDecisionOffer({ orgId, groupId, messageId, offered }) {
+	const io = getIO();
+	if (!io) return;
+	const managers = await GroupMember.find({ orgId, group: groupId, role: { $in: GROUP_PERMISSIONS.MANAGE_GROUP }, banned: false }).select('user').lean();
+	if (!managers.length) return; // to() with no room would reach everyone
+	io.to(managers.map(({ user }) => `user:${user}`)).emit(SOCKET_EVENTS.DECISION_OFFER, { groupId: String(groupId), messageId: String(messageId), offered });
 }
 
 // Every tab of the person. reason 'left' means they did it themselves.

@@ -87,6 +87,8 @@ const messageSchema = new Schema(
 		senderRole: { type: String },
 		// A question put to the AI. Kept out of the search index, where it would be found instead of its answer.
 		askedAi: { type: Boolean },
+		// It sounds like a decision, so owners and admins are asked whether to save it as one. Removed when they answer.
+		decisionOffered: { type: Boolean },
 		mentions: { type: [mentionSchema], default: [] },
 		reactions: { type: [reactionSchema], default: [] },
 		readBy: { type: [readReceiptSchema], default: [] },

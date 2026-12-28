@@ -24,6 +24,7 @@ export function toMessageDto(message, { author } = {}) {
 		deleted: Boolean(message.deleted),
 	};
 	if (canBeDecision(message)) metadata.canBeDecision = true;
+	if (message.showDecisionOffer) metadata.decisionOffer = true; // set by listMessages, only for owners and admins
 	if (message.decisionId) metadata.decisionId = getId(message.decisionId);
 	if (message.aiMetadata?.sources) metadata.sources = message.aiMetadata.sources;
 	if (message.aiMetadata?.citations) metadata.citations = message.aiMetadata.citations;

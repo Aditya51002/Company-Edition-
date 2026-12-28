@@ -4,8 +4,10 @@ import Message from '../models/Message.js';
 import { canBeDecision } from '../constants/messageTypes.js';
 import { fromParent } from '../models/plugins/requireOrgFilter.js';
 import { toDecisionDto } from '../mappers/decision.mapper.js';
-import { getIO } from '../socket/index.js';
+import { getIO } from '../socket/io.js';
+import { announceDecisionOffer } from '../socket/realtime.js';
 import { ConflictError, NotFoundError, ValidationError } from '../utils/AppError.js';
+import logger from '../utils/logger.js';
 import { SOCKET_EVENTS } from '../utils/socket.utils.js';
 import audit from './audit.service.js';
 import groupService from './group.service.js';
@@ -39,6 +41,23 @@ async function fromMessage({ orgId, groupId, messageId }) {
 	}
 	return { orgId, group: groupId, message: message._id, decidedBy: message.sender, decidedAt: message.createdAt };
 }
+
+// Ends the question "Save this as a decision?" for every owner and admin. A message that was not offered stays as it is.
+async function endOffer({ orgId, groupId, messageId }) {
+	const before = await Message.findOneAndUpdate({ _id: messageId, orgId, group: groupId, deleted: false }, { $unset: { decisionOffered: 1 } }).select('decisionOffered').lean();
+	if (!before) throw new NotFoundError('Message');
+	if (before.decisionOffered) {
+		void announceDecisionOffer({ orgId, groupId, messageId, offered: false }).catch((error) => logger.error('Announcing a decision offer failed', { error, messageId }));
+	}
+}
+
+export async function dismissOffer({ orgId, groupId, messageId, actor }) {
+	await groupService.requirePermission(orgId, groupId, actor._id, 'MANAGE_GROUP');
+	await endOffer({ orgId, groupId, messageId });
+}
+
+// The decision is saved by now, so a problem with the offer must not look like a failed save.
+const endAnsweredOffer = (request) => endOffer(request).catch((error) => logger.error('Ending a decision offer failed', { error, messageId: request.messageId }));
 
 // After the change is stored: the group's live room and the audit log, which never gets the text.
 function announce({ orgId, groupId, actor, ip }, action, decisions) {
@@ -76,6 +95,7 @@ export async function confirmDecision(request) {
 	const source = await fromMessage(request);
 	try {
 		const { _id } = await Decision.create({ ...source, statement, confirmedBy: actor._id });
+		await endAnsweredOffer(request);
 		const decision = await read(request, { _id });
 		announce(request, 'decision.created', [decision]);
 		return { decision, isNew: true };
@@ -109,6 +129,7 @@ export async function replaceDecision(request) {
 		if (isDuplicate(error)) throw new ConflictError('This message is already another active decision');
 		throw error;
 	}
+	await endAnsweredOffer(request);
 	const [decision, replaced] = await Promise.all([read(request, { _id }), read(request, { _id: decisionId })]);
 	announce(request, 'decision.replaced', [decision, replaced]);
 	return { decision, replaced };
