@@ -8,7 +8,10 @@ function toOrganizationDto(organization) {
 		id: organization._id.toString(),
 		name: organization.name,
 		slug: organization.slug,
-		settings: { allowEmployeeGroupCreation: organization.settings?.allowEmployeeGroupCreation !== false },
+		settings: {
+			allowEmployeeGroupCreation: organization.settings?.allowEmployeeGroupCreation !== false,
+			aiEnabled: organization.settings?.aiEnabled !== false,
+		},
 	};
 }
 

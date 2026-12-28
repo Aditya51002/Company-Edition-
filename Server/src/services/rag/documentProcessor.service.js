@@ -10,6 +10,7 @@ import { DOCUMENT_PROCESSING_STATUS } from '../../constants/documentStatus.js';
 import defaultLogger, { assertLogger } from '../../utils/logger.js';
 import { toPublicError } from '../../utils/publicError.js';
 import eventBus from '../eventBus.service.js';
+import { companiesWithAiOff, startAiWork } from '../aiSwitch.service.js';
 import { getIO } from '../../socket/index.js';
 import { SOCKET_EVENTS } from '../../utils/socket.utils.js';
 
@@ -74,6 +75,14 @@ export function createDocumentProcessor({ queue = queueProvider, provider = stor
 		broadcastDocumentStatus({ documentId: document._id, groupId: document.group, status });
 	}
 
+	// The company's AI was turned off while this file was being processed. It is picked up when AI is on again.
+	async function backToWaiting(document) {
+		document.vectorIds = [];
+		document.metadata = { ...(document.metadata?.toObject?.() ?? document.metadata), vectorized: false };
+		await setStatus(document, DOCUMENT_PROCESSING_STATUS.UPLOADED);
+		return null;
+	}
+
 	// Called directly, one call is the last try. The queue says otherwise while it has tries left.
 	async function processDocument(documentId, orgId, { lastTry = true, canWait = false } = {}) {
 		if (!documentId || !orgId) return null;
@@ -87,6 +96,9 @@ export function createDocumentProcessor({ queue = queueProvider, provider = stor
 		if (document.processingStatus === DOCUMENT_PROCESSING_STATUS.READY && document.metadata?.vectorized) {
 			return document;
 		}
+
+		const work = await startAiWork(orgId);
+		if (!work) return null;
 
 		await setStatus(document, DOCUMENT_PROCESSING_STATUS.PROCESSING);
 
@@ -124,6 +136,8 @@ export function createDocumentProcessor({ queue = queueProvider, provider = stor
 				return null;
 			}
 
+			if (!(await work.isCurrent())) return await backToWaiting(document);
+
 			document.processingStatus = DOCUMENT_PROCESSING_STATUS.READY;
 			document.vectorIds = result.vectorIds || [];
 			document.metadata = {
@@ -160,6 +174,7 @@ export function createDocumentProcessor({ queue = queueProvider, provider = stor
 				await removeSearchData(document);
 				return null;
 			}
+			if (!(await work.isCurrent())) return backToWaiting(document);
 			if ((error.busy && canWait) || (!lastTry && !error.permanent)) {
 				await setStatus(document, DOCUMENT_PROCESSING_STATUS.QUEUED);
 				throw error;
@@ -207,6 +222,7 @@ export function createDocumentProcessor({ queue = queueProvider, provider = stor
 			name: `process-document-${documentId}`,
 			key: orgId.toString(),
 			run: async (attempt) => {
+				if (!(await startAiWork(orgId))) return null; // the file keeps waiting
 				const updatedDoc = await Document.findOneAndUpdate(
 					{ _id: documentId, orgId, ...NOT_DELETING },
 					{ processingStatus: DOCUMENT_PROCESSING_STATUS.QUEUED },
@@ -224,9 +240,10 @@ export function createDocumentProcessor({ queue = queueProvider, provider = stor
 		});
 	}
 
-	// The queue lives in memory: after a restart, pick up every file that was not finished.
-	async function resumePending() {
-		const documents = await Document.find({ processingStatus: { $in: UNFINISHED }, ...NOT_DELETING })
+	// The queue lives in memory: after a restart, pick up every file that was not finished. Or only one company's.
+	async function resumePending(onlyOrgId) {
+		const orgId = onlyOrgId ?? { $nin: await companiesWithAiOff() };
+		const documents = await Document.find({ orgId, processingStatus: { $in: UNFINISHED }, ...NOT_DELETING })
 			.setOptions({ skipOrgFilter: true }) // every company's files
 			.sort({ uploadedAt: 1 })
 			.select('_id orgId')

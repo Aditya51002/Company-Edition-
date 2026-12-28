@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import Document from '../src/models/Document.js';
 import Group from '../src/models/Group.js';
 import GroupMember from '../src/models/GroupMember.js';
+import Organization from '../src/models/Organization.js';
 import { createDocumentService } from '../src/services/document.service.js';
 import { createDocumentProcessor } from '../src/services/rag/documentProcessor.service.js';
 import { DOCUMENT_PROCESSING_STATUS } from '../src/constants/documentStatus.js';
@@ -41,7 +42,9 @@ test('reprocessDocument re-enqueues a failed document without duplicating it', a
 	const origFindGroup = Group.findOne;
 	const origFindMember = GroupMember.findOne;
 	const origFetch = globalThis.fetch;
+	const origFindOrganization = Organization.findById;
 
+	Organization.findById = () => ({ select: () => ({ lean: async () => ({ settings: { aiEnabled: true } }) }) });
 	Document.findOne = async (filter) => (filter._id === docId && filter.orgId === orgId ? doc : null);
 	Group.findOne = async (filter) => (filter.orgId === orgId ? { _id: groupId, orgId, archived: false } : null);
 	GroupMember.findOne = () => ({ lean: async () => ({ group: groupId, user: userId, role: 'owner' }) });
@@ -77,5 +80,6 @@ test('reprocessDocument re-enqueues a failed document without duplicating it', a
 		Group.findOne = origFindGroup;
 		GroupMember.findOne = origFindMember;
 		globalThis.fetch = origFetch;
+		Organization.findById = origFindOrganization;
 	}
 });

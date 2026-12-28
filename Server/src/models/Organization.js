@@ -18,7 +18,11 @@ const organizationSchema = new Schema(
 		ownerId: { type: Schema.Types.ObjectId, ref: 'User' },
 		settings: {
 			allowEmployeeGroupCreation: { type: Boolean, default: true },
+			aiEnabled: { type: Boolean, default: true },
 		},
+		// See aiSwitch.service.js.
+		aiRun: { type: Number, default: 0 },
+		aiResume: { type: Boolean },
 	},
 	{ timestamps: true }
 );

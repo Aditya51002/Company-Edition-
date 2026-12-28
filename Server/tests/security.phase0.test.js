@@ -140,6 +140,7 @@ test('socket AI_ASK forwards no client options to the orchestrator', async (t) =
 test('client options.model never reaches the AI service request', async () => {
 	let sentBody;
 	let recentLimit;
+	const restoreOrganization = stub(Organization, 'findById', () => ({ select: () => ({ lean: async () => ({ settings: { aiEnabled: true } }) }) }));
 	const restoreGroup = stub(Group, 'findOne', () => ({ select: () => ({ populate: () => ({ lean: async () => ({ orgId, name: 'G', aiConfiguration: {} }) }) }) }));
 	const restoreFetch = stub(globalThis, 'fetch', async (_url, init) => {
 		sentBody = JSON.parse(init.body);
@@ -167,5 +168,5 @@ test('client options.model never reaches the AI service request', async () => {
 		assert.equal(JSON.stringify(sentBody).includes('evil'), false);
 		assert.ok(recentLimit <= 50);
 		assert.equal(result.aiMetadata.displayName, AI_CONFIG.identity.displayName);
-	} finally { restoreGroup(); restoreFetch(); }
+	} finally { restoreOrganization(); restoreGroup(); restoreFetch(); }
 });

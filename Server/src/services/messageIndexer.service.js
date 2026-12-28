@@ -1,8 +1,11 @@
 import Message from '../models/Message.js';
 import User from '../models/User.js';
 import defaultLogger, { assertLogger } from '../utils/logger.js';
+import { startAiWork } from './aiSwitch.service.js';
 
 const AI_SERVICE_URL = process.env.AI_SERVICE_URL || 'http://localhost:8000';
+// What people wrote and the index does not hold yet.
+export const NOT_INDEXED = { type: 'text', deleted: false, indexedAt: null, askedAi: { $ne: true } };
 const AROUND = 2; // messages of context on each side
 
 // Sends messages marked indexPending to the ai-service. The mark lives in MongoDB, so a failure or restart loses nothing.
@@ -47,6 +50,17 @@ export function createMessageIndexer({ batchSize = 16, delayMs = 2000, sweepMs =
 		return { messages, ids: pending.map((message) => message._id) };
 	}
 
+	// Marks everything a company still has to index as waiting.
+	async function release(orgId) {
+		await Message.updateMany({ orgId, ...NOT_INDEXED }, { $set: { indexPending: true } }, { timestamps: false });
+	}
+
+	// AI is off: these leave the waiting list, so one company's backlog is not read through again for the others.
+	async function hold(orgId) {
+		await Message.updateMany({ orgId, indexPending: true }, { $unset: { indexPending: 1 } }, { timestamps: false });
+		if (await startAiWork(orgId)) await release(orgId); // turned on at that very moment
+	}
+
 	async function drain() {
 		const rejected = [];
 		let indexed = 0;
@@ -55,6 +69,11 @@ export function createMessageIndexer({ batchSize = 16, delayMs = 2000, sweepMs =
 			const next = await Message.findOne({ indexPending: true, type: 'text', deleted: false, group: { $nin: rejected } })
 				.sort({ createdAt: 1, _id: 1 }).select('orgId group createdAt').setOptions({ skipOrgFilter: true }).lean();
 			if (!next) return { indexed, complete: !rejected.length };
+			const work = await startAiWork(next.orgId);
+			if (!work) {
+				await hold(next.orgId);
+				continue;
+			}
 			const { messages, ids } = await buildBatch(next.orgId, next.group, next);
 			const response = await fetch(`${AI_SERVICE_URL}/index-messages`, {
 				method: 'POST',
@@ -62,6 +81,7 @@ export function createMessageIndexer({ batchSize = 16, delayMs = 2000, sweepMs =
 				body: JSON.stringify({ orgId: String(next.orgId), groupId: String(next.group), messages }),
 				signal: AbortSignal.timeout(60_000),
 			});
+			if (!(await work.isCurrent())) continue; // turned off meanwhile: the messages stay waiting
 			if ([400, 422, 500].includes(response.status) && rejected.length < REJECT_LIMIT) {
 				// Something about this group's text: leave it waiting and carry on with the others.
 				logger.error('The AI service rejected a batch of messages', { status: response.status, groupId: String(next.group) });
@@ -99,7 +119,7 @@ export function createMessageIndexer({ batchSize = 16, delayMs = 2000, sweepMs =
 		return setInterval(run, sweepMs).unref();
 	}
 
-	return { indexMessage, run, start };
+	return { indexMessage, release, run, start };
 }
 
 const messageIndexer = createMessageIndexer();

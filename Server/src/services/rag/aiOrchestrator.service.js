@@ -1,7 +1,7 @@
 import messageService from '../message.services.js';
 import Group from '../../models/Group.js';
 import { toMessageDto } from '../../mappers/message.mapper.js';
-import { ConflictError, DependencyError, ValidationError, WorkspacePolicyViolation } from '../../utils/AppError.js';
+import { AiOffError, ConflictError, DependencyError, ValidationError, WorkspacePolicyViolation } from '../../utils/AppError.js';
 import defaultLogger, { assertLogger } from '../../utils/logger.js';
 import { isPublicError, toPublicError } from '../../utils/publicError.js';
 import { AI_CONFIG } from '../../config/ai.config.js';
@@ -9,6 +9,8 @@ import { getIO } from '../../socket/index.js';
 import eventBus from '../eventBus.service.js';
 import { validateClientMessageId } from '../../validators/message.validator.js';
 import { startAiQuestion } from '../rateLimit.service.js';
+import { startAiWork } from '../aiSwitch.service.js';
+import { computeFingerprint, getOrCreateWorkspacePrompt } from './workspacePrompt.service.js';
 import capabilityDetector from '../ai/capabilityDetector.service.js';
 import workspacePolicyEngine from '../ai/workspacePolicyEngine.service.js';
 import responsePolicy from '../ai/responsePolicy.service.js';
@@ -102,7 +104,15 @@ export function createAiOrchestrator({
 		});
 	}
 
-	async function answer({ orgId, groupId, question, userId, stream = false, requestId, onEvent, clientMessageId, author, earlier, timeZone = 'UTC' }) {
+	// Settings saved while the company's AI was off have no prompt yet. Untouched default settings never get one.
+	async function missingPrompt(orgId, group) {
+		if (!group || computeFingerprint(group.aiConfiguration) === computeFingerprint()) return null;
+		const template = await getOrCreateWorkspacePrompt(orgId, group.aiConfiguration, logger);
+		if (template) await Group.updateOne({ _id: group._id, orgId, promptTemplate: null }, { $set: { promptTemplate: template._id } });
+		return template;
+	}
+
+	async function answer({ work, orgId, groupId, question, userId, stream = false, requestId, onEvent, clientMessageId, author, earlier, timeZone = 'UTC' }) {
 		const startTime = Date.now();
 
 		const emitEvent = (event, data) => emit(onEvent, event, data);
@@ -112,7 +122,6 @@ export function createAiOrchestrator({
 			.populate(fromParent('promptTemplate'))
 			.lean();
 		const groupName = group?.name || '';
-		const workspacePrompt = group?.promptTemplate?.compiledPrompt || '';
 
 		// Backend capability & workspace policy check before calling Python RAG service
 		const intentResult = detector.detectIntent(question.trim());
@@ -141,6 +150,8 @@ export function createAiOrchestrator({
 		const asked = earlier ?? await messages.createUserMessage({ orgId, groupId, senderId: userId, message: question.trim(), clientMessageId, askedAi: true });
 		const questionDto = toMessageDto(asked, { author });
 		if (!earlier) getIO()?.to(`group:${groupId}`).emit('new-message', questionDto);
+
+		const workspacePrompt = (group?.promptTemplate || await missingPrompt(orgId, group))?.compiledPrompt || '';
 
 		// Built only from server config + the group's policy result; nothing here comes from the client.
 		const aiOptions = {
@@ -177,6 +188,7 @@ export function createAiOrchestrator({
 			options: aiOptions,
 		};
 
+		if (!(await work.isCurrent())) throw new AiOffError();
 		const resp = await fetch(`${AI_SERVICE_URL}/ask`, {
 			method: 'POST',
 			headers: {
@@ -193,7 +205,10 @@ export function createAiOrchestrator({
 		}
 
 		const aiResult = payload.stream
-			? await parseSseStream(resp, (ev, data) => emitEvent(ev, { ...data, groupId }))
+			? await parseSseStream(resp, (ev, data) => {
+				if (work.stopped()) throw new AiOffError();
+				emitEvent(ev, { ...data, groupId });
+			})
 			: await resp.json();
 
 		let answerText = aiResult.answer || '';
@@ -233,6 +248,7 @@ export function createAiOrchestrator({
 			usage: aiResult.usage || {},
 		};
 
+		if (!(await work.isCurrent())) throw new AiOffError(); // turned off meanwhile: not saved, not shown
 		const savedMessage = await messages.createSystemMessage({
 			orgId,
 			groupId,
@@ -296,6 +312,8 @@ export function createAiOrchestrator({
 		let key;
 		try {
 			await messages.requireMembership(orgId, groupId, userId);
+			const work = await startAiWork(orgId);
+			if (!work) throw new AiOffError();
 			let earlier;
 			if (clientMessageId) {
 				const id = `${orgId}:${groupId}:${userId}:${clientMessageId}`;
@@ -308,7 +326,7 @@ export function createAiOrchestrator({
 			}
 			finish = await startAiQuestion({ orgId, userId });
 			// A second try asks what the group can already see.
-			return await answer(earlier ? { ...request, question: earlier.message, earlier } : request);
+			return await answer({ ...request, work, ...(earlier && { question: earlier.message, earlier }) });
 		} catch (error) {
 			const safe = isPublicError(error)
 				? error

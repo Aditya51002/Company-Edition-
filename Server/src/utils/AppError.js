@@ -39,6 +39,12 @@ export class AuthorizationError extends AppError {
 	}
 }
 
+export class AiOffError extends AppError {
+	constructor() {
+		super('Your company has turned AI off. An owner or admin can turn it on in the company settings.', { statusCode: 403, code: 'AI_OFF' });
+	}
+}
+
 export class WorkspacePolicyViolation extends AppError {
 	constructor({
 		requiredCapability,

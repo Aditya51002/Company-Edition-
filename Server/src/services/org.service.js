@@ -9,6 +9,8 @@ import { AuthorizationError, ConflictError, NotFoundError, ValidationError } fro
 import defaultLogger, { assertLogger } from '../utils/logger.js';
 import { TEMP_PASSWORD_TTL_MS, escapeRegex, hashPassword, invalidateOrganizationCache } from './auth.service.js';
 import audit from './audit.service.js';
+import { setAiEnabled } from './aiSwitch.service.js';
+import { resumeCompany } from './searchData.service.js';
 import { invalidateAccountStatus } from './accountStatus.service.js';
 import groupService from './group.service.js';
 import departmentService, { GENERAL_DEPARTMENT_NAME, slugifyDepartmentName } from './department.service.js';
@@ -63,9 +65,15 @@ export function createOrgService({ logger = defaultLogger, groups = groupService
 		const $set = {};
 		if (name !== undefined) $set.name = name;
 		if (settings.allowEmployeeGroupCreation !== undefined) $set['settings.allowEmployeeGroupCreation'] = settings.allowEmployeeGroupCreation;
+		const { aiEnabled } = settings;
+		if (aiEnabled !== undefined && await setAiEnabled(orgId, aiEnabled)) {
+			audit.record({ orgId, actorId: actor._id, action: aiEnabled ? 'ai.turned_on' : 'ai.turned_off', targetType: 'organization', targetId: orgId, ip });
+			// Not waited for: a company can have many messages. The sweep repeats it if it fails.
+			if (aiEnabled) void resumeCompany(orgId).catch((error) => logger.error('Could not pick up waiting AI work', { error, orgId: String(orgId) }));
+		}
 		const organization = await Organization.findByIdAndUpdate(orgId, { $set }, { returnDocument: 'after', runValidators: true }).lean();
 		invalidateOrganizationCache(orgId);
-		audit.record({ orgId, actorId: actor._id, action: 'org.updated', targetType: 'organization', targetId: orgId, meta: { fields: Object.keys($set) }, ip });
+		if (Object.keys($set).length) audit.record({ orgId, actorId: actor._id, action: 'org.updated', targetType: 'organization', targetId: orgId, meta: { fields: Object.keys($set) }, ip });
 		return organization;
 	}
 
