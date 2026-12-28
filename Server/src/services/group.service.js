@@ -377,6 +377,7 @@ export function createGroupService({ logger = defaultLogger } = {}) {
 		listMembers,
 		listMyGroupIds,
 		listMyGroups,
+		requirePermission,
 		verifyMemberAccess,
 	};
 }

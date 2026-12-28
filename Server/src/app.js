@@ -6,6 +6,7 @@ import { trustProxyHops } from './config/limits.js';
 import authRoutes from './routes/auth.routes.js';
 import groupRoutes from './routes/group.routes.js';
 import messageRoutes from './routes/message.routes.js';
+import decisionRoutes from './routes/decision.routes.js';
 import documentRoutes from './routes/document.routes.js';
 import aiRoutes from './routes/ai.routes.js';
 import notificationRoutes from './routes/notification.routes.js';
@@ -46,6 +47,7 @@ app.get('/api/v1/health', (req, res) => {
 app.use('/api/v1/auth', authRoutes);
 app.use('/api/v1', groupRoutes);
 app.use('/api/v1', messageRoutes);
+app.use('/api/v1', decisionRoutes);
 app.use('/api/v1', documentRoutes);
 app.use('/api/v1', aiRoutes);
 app.use('/api/v1', notificationRoutes);

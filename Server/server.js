@@ -4,6 +4,7 @@ import connectDatabase from './src/config/database.js';
 import app from './src/app.js';
 import { assertJwtSecret } from './src/config/jwt.js';
 import { startTemporaryPasswordClock } from './src/services/auth.service.js';
+import Decision from './src/models/Decision.js';
 import Message from './src/models/Message.js';
 import { startAiSweep } from './src/services/searchData.service.js';
 import messageIndexer from './src/services/messageIndexer.service.js';
@@ -20,6 +21,7 @@ async function startServer() {
 	assertJwtSecret();
 	await connectDatabase();
 	await Message.init(); // the unique index that stops double posts must exist before the first send
+	await Decision.init(); // the same for the indexes that allow one active decision per message
 	await startTemporaryPasswordClock();
 	startDocumentDeletionRetries();
 	await documentProcessor.resumePending();

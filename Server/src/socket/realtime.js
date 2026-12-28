@@ -1,3 +1,4 @@
+import { SOCKET_EVENTS } from '../utils/socket.utils.js';
 import { getIO } from './index.js';
 
 // Server-initiated socket actions. No-ops when the socket server is not running (tests, scripts).
@@ -8,6 +9,10 @@ export function revokeUserSessions(userId, reason = 'revoked') {
 	const room = `user:${userId}`;
 	io.to(room).emit('session:revoked', { reason });
 	io.in(room).disconnectSockets(true);
+}
+
+export function announceAiSetting(orgId, enabled) {
+	getIO()?.to(`org:${orgId}`).emit(SOCKET_EVENTS.AI_SETTING, { enabled });
 }
 
 // Every tab of the person. reason 'left' means they did it themselves.

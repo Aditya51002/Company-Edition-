@@ -14,6 +14,7 @@ export function SocketProvider({ children }) {
   const [socket, setSocket] = useState(null);
   const [isConnected, setIsConnected] = useState(false);
   const [connectionError, setConnectionError] = useState(null);
+  const [aiEnabled, setAiEnabled] = useState(null); // the company's setting, null until the server says it
 
   useEffect(() => {
     if (!isAuthenticated || !token) {
@@ -21,6 +22,7 @@ export function SocketProvider({ children }) {
       setSocket(null);
       setIsConnected(false);
       setConnectionError(null);
+      setAiEnabled(null);
       return;
     }
 
@@ -47,6 +49,8 @@ export function SocketProvider({ children }) {
         setConnectionError(error?.message || 'Failed to authenticate socket connection');
       };
 
+      const onAiSetting = ({ enabled }) => setAiEnabled(enabled);
+
       // The server has already refused this token. Signing out is local only: calling the
       // logout route here would end the new session made by another tab.
       let waitTimer;
@@ -69,17 +73,20 @@ export function SocketProvider({ children }) {
       socketInstance.off('disconnect', onDisconnect);
       socketInstance.off('connect_error', onConnectError);
       socketInstance.off('session:revoked', onSessionRevoked);
+      socketInstance.off('ai:setting', onAiSetting);
 
       socketInstance.on('connect', onConnect);
       socketInstance.on('disconnect', onDisconnect);
       socketInstance.on('connect_error', onConnectError);
       socketInstance.on('session:revoked', onSessionRevoked);
+      socketInstance.on('ai:setting', onAiSetting);
 
       return () => {
         socketInstance.off('connect', onConnect);
         socketInstance.off('disconnect', onDisconnect);
         socketInstance.off('connect_error', onConnectError);
         socketInstance.off('session:revoked', onSessionRevoked);
+        socketInstance.off('ai:setting', onAiSetting);
         clearTimeout(waitTimer);
       };
     }
@@ -90,8 +97,9 @@ export function SocketProvider({ children }) {
       socket,
       isConnected,
       connectionError,
+      aiEnabled,
     }),
-    [socket, isConnected, connectionError],
+    [socket, isConnected, connectionError, aiEnabled],
   );
 
   return <SocketContext.Provider value={value}>{children}</SocketContext.Provider>;

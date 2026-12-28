@@ -75,6 +75,7 @@ export function registerConnectionHandlers(io, {
 		disconnectAtTokenExpiry(socket);
 		socket.join([`org:${orgId}`, `user:${socket.user._id.toString()}`]);
 		const presenceState = presence.markConnected({ orgId, userId: socket.user._id, socketId: socket.id });
+		socket.emit(SOCKET_EVENTS.AI_SETTING, { enabled: socket.organization?.settings?.aiEnabled !== false }); // changes follow from realtime.js
 		if (presenceState.becameOnline) broadcastPresence(socket.user, presenceState.status);
 		logger.info('Socket connected', { socketId: socket.id, userId: socket.user._id.toString() });
 		// Access may have ended while connecting, before this socket was in the room that gets disconnected.
