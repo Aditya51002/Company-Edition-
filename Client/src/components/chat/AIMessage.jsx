@@ -150,6 +150,7 @@ function AIMessage({ messageItem, documents = [] }) {
           onClose={() => setSelectedSource(null)}
           source={selectedSource}
           documents={documents}
+          groupId={messageItem.groupId}
         />
       )}
 

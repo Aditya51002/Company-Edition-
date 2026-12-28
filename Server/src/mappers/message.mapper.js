@@ -44,6 +44,7 @@ export function toMessageDto(message, { author } = {}) {
 
 	return {
 		id: getId(message),
+		groupId: getId(message.group),
 		author: authorDto,
 		message: message.message,
 		ts: message.createdAt,

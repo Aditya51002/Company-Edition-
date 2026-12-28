@@ -142,6 +142,20 @@ export function createMessageService({ indexer, logger = defaultLogger } = {}) {
 		return { items: items.reverse(), ...pagination, total, totalPages: Math.ceil(total / pagination.limit), hasNextPage: pagination.page * pagination.limit < total };
 	}
 
+	// One message with a few on each side, so an old one can be opened without loading everything since.
+	async function getMessageContext({ orgId, groupId, messageId, requesterId, around = 5 }) {
+		await requireMembership(orgId, groupId, requesterId);
+		const target = await Message.findOne({ _id: messageId, orgId, group: groupId, deleted: false }).select('createdAt').lean();
+		if (!target) throw new NotFoundError('Message');
+		const { createdAt, _id } = target;
+		// By time and then id: many messages can share one time.
+		const load = (side, idSide, order, limit) => Message.find({ orgId, group: groupId, deleted: false, $or: [{ createdAt: { [side]: createdAt } }, { createdAt, _id: { [idSide]: _id } }] })
+			.sort({ createdAt: order, _id: order }).limit(limit)
+			.populate(fromParent('sender', 'name username loginId avatar presence accountStatus')).lean();
+		const [earlier, later] = await Promise.all([load('$lt', '$lt', -1, around), load('$gt', '$gte', 1, around + 1)]);
+		return [...earlier.reverse(), ...later];
+	}
+
 	async function markMessageRead({ orgId, groupId, messageId, userId }) {
 		await requireMembership(orgId, groupId, userId);
 		const message = await Message.findOne({ _id: messageId, orgId, group: groupId });
@@ -163,7 +177,7 @@ export function createMessageService({ indexer, logger = defaultLogger } = {}) {
 		return message;
 	}
 
-	return { createSystemMessage, createUserMessage, findAskedQuestion, findSources, getRecentConversation, listMessages, markMessageRead, requireMembership };
+	return { createSystemMessage, createUserMessage, findAskedQuestion, findSources, getMessageContext, getRecentConversation, listMessages, markMessageRead, requireMembership };
 }
 
 const messageService = createMessageService({ indexer: messageIndexer });

@@ -18,9 +18,14 @@ const list = asyncHandler(async (req, res) => {
 	return paginated(res, { message: 'Messages fetched successfully', items: items.map(toMessageDto), ...pagination, key: 'messages' });
 });
 
+const context = asyncHandler(async (req, res) => {
+	const items = await messageService.getMessageContext({ orgId: req.auth.orgId, groupId: req.params.groupId, messageId: req.params.messageId, requesterId: req.user._id });
+	return success(res, { message: 'Message fetched successfully', data: { messages: items.map((item) => toMessageDto(item)) } });
+});
+
 const markRead = asyncHandler(async (req, res) => {
 	const message = await messageService.markMessageRead({ orgId: req.auth.orgId, groupId: req.params.groupId, messageId: req.params.messageId, userId: req.user._id });
 	return success(res, { message: 'Read receipt recorded', data: { message: toMessageDto(message) } });
 });
 
-export { create, list, markRead };
+export { context, create, list, markRead };

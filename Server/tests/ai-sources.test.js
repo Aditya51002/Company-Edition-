@@ -88,3 +88,42 @@ test('only what people said may be cited, and the app says when chat was used', 
 	assert.deepEqual(fromFile.sources, [document]);
 	assert.equal(fromFile.message.meta.usesChat, undefined, 'a document answer');
 });
+
+const open = (who, group, id) => request(app).get(`/api/v1/groups/${group}/messages/${id}`).set(auth(who));
+
+test('an old message opens with its neighbours, without the pages in between', async () => {
+	const c = await company('source-d');
+	const ids = [];
+	for (let i = 0; i < 8; i += 1) ids.push(await post(c, c.group, `line ${i}`));
+	// Months old, and buried under 60 newer ones; two share one time.
+	await Message.updateMany({ orgId: c.orgId, _id: { $in: ids } }, { $set: { createdAt: new Date('2026-03-05T10:00:00Z') } }, { timestamps: false, overwriteImmutable: true });
+	await Message.insertMany(Array.from({ length: 60 }, (_, i) => ({ orgId: c.orgId, group: c.group, sender: c.id, message: `newer ${i}` })));
+	const res = await open(c.ravi, c.group, ids[6]);
+	assert.equal(res.status, 200, JSON.stringify(res.body));
+	assert.deepEqual(res.body.data.messages.map((m) => m.message), ['line 1', 'line 2', 'line 3', 'line 4', 'line 5', 'line 6', 'line 7', 'newer 0', 'newer 1', 'newer 2', 'newer 3']);
+	assert.equal(res.body.data.messages[5].author.name, 'Asha');
+});
+
+test('a message of another group or company cannot be opened by its id', async () => {
+	const otherGroup = await post(A, A.otherGroup, 'only in the other group');
+	const otherCompany = await post(B, B.group, 'only in the other company');
+	// Asked through a group the person is in.
+	for (const id of [otherGroup, otherCompany]) {
+		const res = await open(A.ravi, A.group, id);
+		assert.equal(res.status, 404, JSON.stringify(res.body));
+		assert.doesNotMatch(JSON.stringify(res.body), /only in/);
+	}
+	assert.equal((await open(A.ravi, A.otherGroup, otherGroup)).status, 403, 'not a member of that group');
+	assert.equal((await open(A, B.group, otherCompany)).status, 404, 'another company');
+	assert.equal((await request(app).get(`/api/v1/groups/${A.group}/messages/${otherGroup}`)).status, 401);
+});
+
+test('a person removed from the group can no longer open an old source', async () => {
+	const c = await company('source-e');
+	const id = await post(c, c.group, 'from before');
+	assert.equal((await open(c.ravi, c.group, id)).status, 200);
+	assert.equal((await request(app).delete(`/api/v1/groups/${c.group}/members/${c.ravi.id}`).set(auth(c))).status, 204);
+	const res = await open(c.ravi, c.group, id);
+	assert.equal(res.status, 403, JSON.stringify(res.body));
+	assert.doesNotMatch(JSON.stringify(res.body), /from before/);
+});
