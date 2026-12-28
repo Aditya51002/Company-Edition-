@@ -23,6 +23,7 @@ export const SOCKET_EVENTS = Object.freeze({
 	AI_DELTA: 'ai:delta',
 	AI_COMPLETE: 'ai:complete',
 	AI_ERROR: 'ai:error',
+	AI_SETTING: 'ai:setting', // the company switch: on connecting and at each change
 
 	// Document Lifecycle Events
 	DOCUMENT_CREATED: 'document:created',

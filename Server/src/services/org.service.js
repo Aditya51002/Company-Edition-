@@ -16,7 +16,7 @@ import groupService from './group.service.js';
 import departmentService, { GENERAL_DEPARTMENT_NAME, slugifyDepartmentName } from './department.service.js';
 import Department from '../models/Department.js';
 import { requireOrgUser } from './orgScope.service.js';
-import { revokeUserSessions } from '../socket/realtime.js';
+import { announceAiSetting, revokeUserSessions } from '../socket/realtime.js';
 import { isPublicError, toPublicError } from '../utils/publicError.js';
 import { fromParent } from '../models/plugins/requireOrgFilter.js';
 
@@ -73,6 +73,7 @@ export function createOrgService({ logger = defaultLogger, groups = groupService
 		}
 		const organization = await Organization.findByIdAndUpdate(orgId, { $set }, { returnDocument: 'after', runValidators: true }).lean();
 		invalidateOrganizationCache(orgId);
+		if (aiEnabled !== undefined) announceAiSetting(orgId, organization.settings.aiEnabled !== false);
 		if (Object.keys($set).length) audit.record({ orgId, actorId: actor._id, action: 'org.updated', targetType: 'organization', targetId: orgId, meta: { fields: Object.keys($set) }, ip });
 		return organization;
 	}

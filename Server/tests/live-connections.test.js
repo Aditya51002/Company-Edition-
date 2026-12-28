@@ -58,9 +58,10 @@ async function newGroup(...members) {
 async function connect(user, ...groupIds) {
 	const socket = connectClient(url, { auth: { token: user.token }, transports: ['websocket'], reconnection: false, forceNew: true });
 	clients.push(socket);
-	const tab = { socket, messages: [], revoked: [], removed: [], emit: (event, data) => socket.timeout(3000).emitWithAck(event, data) };
+	const tab = { socket, messages: [], revoked: [], removed: [], ai: [], emit: (event, data) => socket.timeout(3000).emitWithAck(event, data) };
 	socket.on('new-message', (message) => tab.messages.push(message.message));
 	socket.on('session:revoked', (payload) => tab.revoked.push(payload.reason));
+	socket.on('ai:setting', (payload) => tab.ai.push(payload.enabled));
 	socket.on('group:removed', (payload) => tab.removed.push(payload));
 	await new Promise((resolve, reject) => {
 		socket.once('connect', resolve);
@@ -189,6 +190,19 @@ test('a connection is closed when its login token expires', { timeout: 30_000 },
 	assert.deepEqual(tab.revoked, ['expired']);
 	assert.ok(!tab.messages.includes(text));
 	assert.ok(longLived.socket.connected && longLived.messages.includes(text));
+});
+
+test('everyone in the company sees the AI setting, on connecting and when it changes', { timeout: 30_000 }, async () => {
+	const [company, other] = [await signup('live-ai'), await signup('live-ai-other')];
+	const [first, outsider] = [await connect(company), await connect(other)];
+	const turn = (aiEnabled) => request(app).patch('/api/v1/org').set(auth(company)).send({ settings: { aiEnabled } });
+	assert.equal((await turn(false)).status, 200);
+	const later = await connect(company);
+	assert.equal((await turn(true)).status, 200);
+	await sleep(150);
+	assert.deepEqual(first.ai, [true, false, true]);
+	assert.deepEqual(later.ai, [false, true]);
+	assert.deepEqual(outsider.ai, [true]);
 });
 
 test('a suspended company cannot use an open connection', { timeout: 30_000 }, async () => {
