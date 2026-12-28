@@ -258,14 +258,13 @@ export function createAiOrchestrator({
 
 		const processingTime = Date.now() - startTime;
 		const confidence = aiResult.confidence || { level: 'LOW', score: 0 };
-		const sources = await verifiedSources(orgId, groupId, aiResult.sources || []);
-		// Said by the app, not the model: whether the answer rests on a decision that is valid now, on chat, or on both.
-		const chatSources = sources.filter((source) => source.sourceType === 'message');
-		const usesDecision = citesOneOf(answerText, sources.filter((source) => source.sourceType === 'decision' && source.status === 'active'));
-		// Without a decision, an answer that names no source may rest on the recent chat it was given, so it is labelled too.
-		const usesChat = usesDecision
-			? citesOneOf(answerText, chatSources)
-			: chatSources.length > 0 || (recentMessages.some(isCitable) && !citesOneOf(answerText, sources));
+		const sources = (await verifiedSources(orgId, groupId, aiResult.sources || []))
+			.filter((source) => source.sourceType !== 'decision' || citesOneOf(answerText, [source]));
+		// Said by the app, not the model: the answer may rest on chat, which is not a confirmed decision. The app cannot know
+		// whether a cited decision fits the answer, so one does not remove the note. Neither does an answer that names no source.
+		const sentChat = recentMessages.some(isCitable);
+		const usesChat = sources.some((source) => source.sourceType === 'message')
+			|| (sentChat && (sources.some((source) => source.sourceType === 'decision') || !citesOneOf(answerText, sources)));
 		const trimmed = Boolean(aiResult.contextTrimmed) || (aiResult.retryAttempts || 0) > 0;
 
 		const aiMetadata = {
@@ -277,7 +276,6 @@ export function createAiOrchestrator({
 			citations: sources,
 			sources,
 			usesChat,
-			usesDecision,
 			ai: true,
 			processingTime,
 			retryAttempts: aiResult.retryAttempts || 0,

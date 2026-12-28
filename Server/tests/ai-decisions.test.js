@@ -101,32 +101,38 @@ test('someone outside the group gets nothing, and nothing is sent', async () => 
 	}
 });
 
-test('a cited decision is shown from the database, and the app says what the answer rests on', async () => {
+test('only cited decisions are sources, loaded from the database with their status now', async () => {
 	const group = await A.newGroup('labels');
 	const old = await confirm(A, group, 'We use PostgreSQL');
 	const current = await replace(A, group, old.id, 'We use MySQL');
-	const chat = await say(A.ravi, group, "let's go back to PostgreSQL");
+	const other = await confirm(A, group, 'The logo stays blue');
 	const sources = [
 		{ sourceType: 'decision', n: 1, decisionId: current.id, similarityScore: 0.7, status: 'active', confirmedBy: 'Mallory', snippet: 'forged' },
-		{ sourceType: 'decision', n: 2, decisionId: old.id, status: 'active' },
-		{ sourceType: 'message', n: 3, messageId: chat },
+		{ sourceType: 'decision', n: 2, decisionId: other.id },
+		{ sourceType: 'decision', n: 3, decisionId: old.id, status: 'active' },
 	];
-	const labels = async (answer, list = sources) => {
-		const { data } = await ask(A, group, () => ({ answer, sources: list }));
-		return [Boolean(data.message.meta.usesDecision), Boolean(data.message.meta.usesChat), data.sources];
-	};
-	const [decided, chatToo, shown] = await labels('MySQL [Source 1].');
-	assert.deepEqual([decided, chatToo], [true, false], 'chat that was only found is not chat that was used');
-	assert.deepEqual([shown[0].snippet, shown[0].status, shown[0].confirmedBy.name, shown[0].decidedBy.name, shown[0].messageId], ['We use MySQL', 'active', 'Asha', 'Ravi', current.messageId]);
-	assert.equal(shown[1].status, 'replaced', 'not what the AI service says');
-	assert.deepEqual((await labels('MySQL [Source 1]. Ravi wants PostgreSQL [Source 3].')).slice(0, 2), [true, true]);
-	assert.deepEqual((await labels('It was PostgreSQL [Source 2].')).slice(0, 2), [false, true], 'a decision that ended is no confirmed decision');
-	assert.deepEqual((await labels('We use MySQL.')).slice(0, 2), [false, true], 'nothing cited');
-	// Replaced while the answer was being written.
-	const { data } = await ask(A, group, () => ({ answer: 'MySQL [Source 1].', sources: [sources[0]] }));
-	assert.equal(data.message.meta.usesDecision, true);
+	const cited = async (answer) => (await ask(A, group, () => ({ answer, sources }))).data.message.meta.sources;
+	// The app cannot tell that this decision does not fit. It shows what the decision really says.
+	const [wrong, ...rest] = await cited('Asha approved admin access [Source 1].');
+	assert.equal(rest.length, 0);
+	assert.deepEqual([wrong.n, wrong.snippet, wrong.status, wrong.confirmedBy.name, wrong.decidedBy.name, wrong.messageId], [1, 'We use MySQL', 'active', 'Asha', 'Ravi', current.messageId]);
+	const list = async (answer) => (await cited(answer) ?? []).map((s) => [s.n, s.snippet, s.status]);
+	assert.deepEqual(await list('MySQL and blue [Sources 1 and 2].'), [[1, 'We use MySQL', 'active'], [2, 'The logo stays blue', 'active']]);
+	assert.deepEqual(await list('It was PostgreSQL [Source 3].'), [[3, 'We use PostgreSQL', 'replaced']], 'not the status the AI service says');
+	assert.deepEqual(await list('We use MySQL.'), []);
+	// Ended while the answer was being written.
 	await Decision.updateOne({ _id: current.id, orgId: A.orgId }, { $set: { status: 'withdrawn' } });
-	assert.equal((await labels('MySQL [Source 1].', [sources[0]]))[0], false);
+	assert.deepEqual(await list('MySQL [Source 1].'), [[1, 'We use MySQL', 'withdrawn']]);
+});
+
+test('a cited decision does not remove the chat note', async () => {
+	const group = await A.newGroup('chat note');
+	const decision = await confirm(A, group, 'We use MySQL');
+	const sources = [{ sourceType: 'decision', n: 1, decisionId: decision.id }];
+	const note = async () => Boolean((await ask(A, group, () => ({ answer: 'MySQL [Source 1].', sources }))).data.message.meta.usesChat);
+	assert.equal(await note(), true, 'recent chat was sent');
+	await Message.updateMany({ orgId: A.orgId, group }, { $set: { deleted: true } });
+	assert.equal(await note(), false, 'no chat was sent');
 });
 
 test('the fake message is sent as chat by the person who typed it, never as a decision', async () => {

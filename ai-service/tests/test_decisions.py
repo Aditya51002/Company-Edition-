@@ -105,7 +105,7 @@ class DecisionTests(unittest.IsolatedAsyncioTestCase):
         self.assertRegex(user, r"\[Source 4\] \[[^\]]+\] Meera \(member\): go back")
         self.assertEqual([(c["sourceType"], c["n"], c.get("decisionId") or c["messageId"]) for c in result["citations"]],
                          [("decision", 1, "d2"), ("message", 3, "old"), ("message", 4, "r1")])
-        self.assertEqual(result["confidence"]["score"], 0.8)  # the cited decision (1.0) and the chat (0.6)
+        self.assertEqual(result["confidence"]["score"], 0.6)  # the chat only: it measures the search
 
     async def test_a_prompt_that_was_too_large_keeps_the_decisions(self):
         shrunk = graph.shrink_and_retry_node(state("Which database?", shown_decisions=[{**MYSQL, "score": 1.0}], decision_totals={"current": 1}))

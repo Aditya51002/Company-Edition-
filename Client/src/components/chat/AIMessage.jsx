@@ -1,10 +1,11 @@
-import { ChevronDown, ChevronUp, HelpCircle } from 'lucide-react';
+import { ChevronDown, ChevronUp, Gavel, HelpCircle } from 'lucide-react';
 import { useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import Modal from '../shared/Modal.jsx';
 import SourceDrawer from '../ai/SourceDrawer.jsx';
 import { isSafeLink } from '../../utils/safeLink.js';
-import { sourceTitle } from '../../utils/sources.js';
+import { confirmedLine, ENDED } from '../../utils/decisions.js';
+import { citedDecisions, sourceTitle } from '../../utils/sources.js';
 
 // An outside image would be fetched as soon as the answer is shown, and its address could carry chat text.
 const markdownComponents = {
@@ -41,6 +42,10 @@ function AIMessage({ messageItem, documents = [] }) {
   const confidence = meta.confidence || { level: 'LOW', score: 0 };
   const sources = meta.sources || meta.citations || [];
 
+  const decisions = citedDecisions(sources);
+  // It measures only the search. Next to a decision it would read as doubt about the decision.
+  const showConfidence = decisions.length === 0;
+
   const level = confidence.level || 'LOW';
   const scorePercent =
     typeof confidence.score === 'number' && confidence.score > 0
@@ -65,20 +70,19 @@ function AIMessage({ messageItem, documents = [] }) {
             <p className="text-sm font-black uppercase tracking-[0.12em] text-aiPurple truncate">
               {messageItem.author?.name || meta.displayName || 'Collix AI'}
             </p>
-            <span className="rounded-sm border border-aiPurple px-1.5 py-0.5 text-[9px] font-black uppercase tracking-[0.16em] text-aiPurple shrink-0">
-              RAG Grounded
-            </span>
           </div>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2">
           {/* Confidence Badge */}
-          <span
-            className={`rounded-sm border px-2 py-0.5 text-[10px] font-black uppercase tracking-[0.12em] ${badgeClass}`}
-            title="Retrieval Quality Confidence"
-          >
-            Confidence {level} {scorePercent ? `${scorePercent}` : ''}
-          </span>
+          {showConfidence && (
+            <span
+              className={`rounded-sm border px-2 py-0.5 text-[10px] font-black uppercase tracking-[0.12em] ${badgeClass}`}
+              title="Retrieval Quality Confidence"
+            >
+              Confidence {level} {scorePercent ? `${scorePercent}` : ''}
+            </span>
+          )}
 
           {/* Explain Button */}
           {sources.length > 0 && (
@@ -104,14 +108,38 @@ function AIMessage({ messageItem, documents = [] }) {
         <ReactMarkdown components={markdownComponents}>{textContent}</ReactMarkdown>
       </div>
 
-      {meta.usesDecision && (
-        <p className="mt-3 rounded-sm border border-presenceGreen bg-presenceGreen/10 px-2 py-1 text-xs font-bold text-presenceGreen">
-          Based on a confirmed decision
-        </p>
+      {/* What the cited decisions really say, from the app's records. It does not say that the answer read them right. */}
+      {decisions.length > 0 && (
+        <section className="mt-3" aria-label="Decisions this answer points to">
+          <p className="text-xs font-bold text-secondaryText">Decisions this answer points to</p>
+          {decisions.map(({ shown, more }, group) => (
+            <div key={group} className="mt-1.5 space-y-1.5">
+              {shown.map((src) => (
+                <button
+                  key={src.n}
+                  type="button"
+                  onClick={() => setSelectedSource(src)}
+                  className="flex w-full items-start gap-2 rounded-sm border border-border/60 bg-background px-2 py-1.5 text-left hover:border-primaryText"
+                >
+                  <Gavel className="mt-1 h-3.5 w-3.5 shrink-0 text-secondaryText" aria-hidden="true" />
+                  <span className="min-w-0">
+                    <span className="block text-sm leading-5 text-primaryText">
+                      <span className="text-secondaryText">[{src.n}]</span>{' '}
+                      {ENDED[src.status] && <strong className="mr-1 border border-warning px-1 text-[10px] font-black uppercase tracking-[0.1em] text-warning">{ENDED[src.status]}</strong>}
+                      {src.snippet}
+                    </span>
+                    <span className="block text-xs text-secondaryText">{confirmedLine(src)}</span>
+                  </span>
+                </button>
+              ))}
+              {more > 0 && <button type="button" onClick={() => setSourcesOpen(true)} className="text-xs font-bold text-secondaryText underline">and {more} more</button>}
+            </div>
+          ))}
+        </section>
       )}
       {meta.usesChat && (
         <p className="mt-3 rounded-sm border border-warning bg-warning/10 px-2 py-1 text-xs font-bold text-warning">
-          {meta.usesDecision ? 'Also uses chat messages, which are not confirmed decisions' : 'Based on chat messages, not a confirmed decision'}
+          {decisions.length > 0 ? 'The answer may also use chat messages, which are not confirmed decisions' : 'Based on chat messages, not a confirmed decision'}
         </p>
       )}
 
@@ -170,22 +198,24 @@ function AIMessage({ messageItem, documents = [] }) {
           size="lg"
           sectionLabel="RAG EXPLAINABILITY"
           title="Explain AI Answer Retrieval"
-          subtitle="Inspection of vector search candidates and confidence score breakdown"
+          subtitle="The sources found for this answer"
         >
           <div className="space-y-4">
-            <div className="rounded-sm border-2 border-border bg-[#0f131b] p-3">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-black uppercase tracking-[0.12em] text-primaryText">
-                  Retrieval Quality Confidence
-                </span>
-                <span className={`rounded-sm border px-2 py-0.5 text-[10px] font-black uppercase tracking-[0.14em] ${badgeClass}`}>
-                  {level} {scorePercent ? `(${scorePercent})` : ''}
-                </span>
+            {showConfidence && (
+              <div className="rounded-sm border-2 border-border bg-[#0f131b] p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-black uppercase tracking-[0.12em] text-primaryText">
+                    Retrieval Quality Confidence
+                  </span>
+                  <span className={`rounded-sm border px-2 py-0.5 text-[10px] font-black uppercase tracking-[0.14em] ${badgeClass}`}>
+                    {level} {scorePercent ? `(${scorePercent})` : ''}
+                  </span>
+                </div>
+                <p className="mt-2 text-xs leading-5 text-secondaryText">
+                  How closely the best matching documents and chat messages fit the question. It does not say the answer is right.
+                </p>
               </div>
-              <p className="mt-2 text-xs leading-5 text-secondaryText">
-                How closely the best matching documents, chat messages and decisions fit the question. It does not say the answer is right.
-              </p>
-            </div>
+            )}
 
             <div>
               <p className="mb-2 text-[10px] font-black uppercase tracking-[0.16em] text-aiPurple">

@@ -326,13 +326,9 @@ def retrieve_node(state: RagState) -> RagState:
     }
 
 
-def _cited_numbers(answer: str) -> set[int]:
-    return {int(number) for group in _CITED.findall(answer) for number in re.findall(r"\d+", group)}
-
-
 def build_citations(decisions: list[dict[str, Any]], chunks: list[dict[str, Any]], messages: list[dict[str, Any]], answer: str) -> list[dict[str, Any]]:
     """The decisions the answer cites, everything the search found, then the recent messages the answer cites. "n" is the number the model was given."""
-    cited = _cited_numbers(answer)
+    cited = {int(number) for group in _CITED.findall(answer) for number in re.findall(r"\d+", group)}
     citations = [{"sourceType": "decision", "n": n, "decisionId": d["id"], "similarityScore": round(d["score"], 3)}
                  for n, d in enumerate(decisions, start=1) if n in cited]
     for n, chunk in enumerate(chunks, start=len(decisions) + 1):
@@ -441,10 +437,8 @@ def _make_llm(state: RagState) -> ChatGroq:
 
 def _sources(state: RagState, answer: str) -> RagState:
     chunks = state.get("shown_chunks", [])
-    decisions = state.get("shown_decisions") or []
-    cited = _cited_numbers(answer)
-    used = [d for n, d in enumerate(decisions, start=1) if n in cited]
-    return {"citations": build_citations(decisions, chunks, state.get("shown_messages", []), answer), "confidence": compute_confidence([*chunks, *used])}
+    citations = build_citations(state.get("shown_decisions") or [], chunks, state.get("shown_messages", []), answer)
+    return {"citations": citations, "confidence": compute_confidence(chunks)}
 
 
 async def generate_node(state: RagState) -> RagState:
@@ -506,7 +500,7 @@ rag_graph = build_rag_graph()
 
 
 def compute_confidence(chunks: list[dict[str, Any]]) -> dict[str, Any]:
-    """How well the best matches fit the question. Documents, chat and cited decisions alike; recent messages were not searched for."""
+    """How well the best matches fit the question. Documents and chat alike; recent messages were not searched for."""
     top_scores = sorted((chunk["score"] for chunk in chunks), reverse=True)[:3]
     if not top_scores:
         return {"level": "LOW", "score": 0}
