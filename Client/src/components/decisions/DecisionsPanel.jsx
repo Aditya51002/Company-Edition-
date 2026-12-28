@@ -2,12 +2,11 @@ import { AlertCircle, Gavel } from 'lucide-react';
 import { useCallback, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 import decisionsApi from '../../api/decisions.api.js';
-import { confirmedLine, formatWhen, MAX_DECISION_TEXT } from '../../utils/decisions.js';
+import { confirmedLine, ENDED, formatWhen, MAX_DECISION_TEXT } from '../../utils/decisions.js';
 import { openMessage } from '../../utils/openMessage.js';
 import LoadingSpinner from '../common/LoadingSpinner.jsx';
 import Modal from '../shared/Modal.jsx';
 
-const ENDED = { replaced: 'Replaced', withdrawn: 'Withdrawn' };
 const smallButton = 'border-2 border-border bg-background px-2 py-1 text-xs font-bold text-primaryText hover:border-groupBlue disabled:opacity-50';
 
 function Decision({ decision, onWithdraw }) {

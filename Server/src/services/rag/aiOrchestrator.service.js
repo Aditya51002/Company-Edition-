@@ -10,6 +10,7 @@ import eventBus from '../eventBus.service.js';
 import { validateClientMessageId } from '../../validators/message.validator.js';
 import { startAiQuestion } from '../rateLimit.service.js';
 import { startAiWork } from '../aiSwitch.service.js';
+import * as decisionService from '../decision.service.js';
 import { computeFingerprint, getOrCreateWorkspacePrompt } from './workspacePrompt.service.js';
 import capabilityDetector from '../ai/capabilityDetector.service.js';
 import workspacePolicyEngine from '../ai/workspacePolicyEngine.service.js';
@@ -63,8 +64,25 @@ function citesOneOf(text, sources) {
 	return sources.some((source) => numbers.includes(source.n));
 }
 
+// What the AI service gets of a decision. The id only comes back to say which one was cited.
+const toAskDecision = (decision) => ({
+	id: decision.id,
+	status: decision.status,
+	statement: decision.statement,
+	confirmedBy: decision.confirmedBy?.name || '',
+	confirmedAt: decision.confirmedAt,
+	writtenBy: decision.decidedBy?.name || '',
+	writtenAt: decision.decidedAt,
+	replaces: decision.replaces?.statement || '',
+	replacedBy: decision.replacedBy?.statement || '',
+	withdrawnBy: decision.withdrawnBy?.name || '',
+	withdrawReason: decision.withdrawReason || '',
+	changedAt: decision.changedAt,
+});
+
 export function createAiOrchestrator({
 	messages = messageService,
+	decisions = decisionService,
 	detector = capabilityDetector,
 	policyEngine = workspacePolicyEngine,
 	responsePolicyScanner = responsePolicy,
@@ -84,11 +102,21 @@ export function createAiOrchestrator({
 		}
 	}
 
-	// Sender, role, date and text of a chat source come from the database, never from the search index or the model.
+	// Who said or confirmed what, and when, comes from the database, never from the search index or the model.
 	async function verifiedSources(orgId, groupId, sources) {
 		const messageIds = sources.filter((source) => source.sourceType === 'message').map((source) => String(source.messageId));
-		const found = messageIds.length ? await messages.findSources({ orgId, groupId, messageIds }) : new Map();
-		return sources.flatMap(({ sourceType, n, messageId, similarityScore, ...document }) => {
+		const decisionIds = sources.filter((source) => source.sourceType === 'decision').map((source) => String(source.decisionId));
+		const [found, decided] = await Promise.all([
+			messageIds.length ? messages.findSources({ orgId, groupId, messageIds }) : new Map(),
+			decisionIds.length ? decisions.findDecisions({ orgId, groupId, ids: decisionIds }) : new Map(),
+		]);
+		return sources.flatMap(({ sourceType, n, messageId, decisionId, similarityScore, ...document }) => {
+			if (sourceType === 'decision') {
+				const decision = decided.get(String(decisionId));
+				if (!decision) return [];
+				const { id, status, statement, confirmedBy, confirmedAt, decidedBy, decidedAt } = decision;
+				return [{ sourceType, n, similarityScore, decisionId: id, messageId: decision.messageId, status, snippet: statement, confirmedBy, confirmedAt, decidedBy, decidedAt }];
+			}
 			if (sourceType !== 'message') return [{ sourceType, n, similarityScore, ...document }];
 			const message = found.get(String(messageId));
 			if (!message) return [];
@@ -165,7 +193,13 @@ export function createAiOrchestrator({
 		};
 
 		const recentLimit = Math.min(AI_CONFIG.retrieval.recentMessagesLimit, 50);
-		const recentMessages = await messages.getRecentConversation({ orgId, groupId, limit: recentLimit, excludeId: asked._id });
+		const { currentDecisionsLimit, pastDecisionsLimit } = AI_CONFIG.retrieval;
+		const [recentMessages, current, past] = await Promise.all([
+			messages.getRecentConversation({ orgId, groupId, limit: recentLimit, excludeId: asked._id }),
+			// Both check the membership again.
+			decisions.listDecisions({ orgId, groupId, userId, status: 'active', page: 1, limit: currentDecisionsLimit }),
+			decisions.listDecisions({ orgId, groupId, userId, status: 'past', page: 1, limit: pastDecisionsLimit }),
+		]);
 
 		const payload = {
 			orgId: group.orgId.toString(),
@@ -183,6 +217,8 @@ export function createAiOrchestrator({
 				type: m.type,
 				message: m.message || '',
 			})),
+			decisions: [...current.items, ...past.items].map(toAskDecision),
+			decisionTotals: { current: current.total, past: past.total },
 			// Streamed deltas would reach clients before validateResponse runs, so only stream when code output is allowed.
 			stream: Boolean(stream) && isCapabilityEnabledInConfig(group?.aiConfiguration, 'CODE_REVIEW'),
 			options: aiOptions,
@@ -223,10 +259,13 @@ export function createAiOrchestrator({
 		const processingTime = Date.now() - startTime;
 		const confidence = aiResult.confidence || { level: 'LOW', score: 0 };
 		const sources = await verifiedSources(orgId, groupId, aiResult.sources || []);
-		// Said by the app, not the model: the answer may rest on chat, which is not a confirmed decision.
-		// An answer that names no source may rest on the recent chat it was given, so it is labelled too.
-		const usesChat = sources.some((source) => source.sourceType === 'message')
-			|| (recentMessages.some(isCitable) && !citesOneOf(answerText, sources));
+		// Said by the app, not the model: whether the answer rests on a decision that is valid now, on chat, or on both.
+		const chatSources = sources.filter((source) => source.sourceType === 'message');
+		const usesDecision = citesOneOf(answerText, sources.filter((source) => source.sourceType === 'decision' && source.status === 'active'));
+		// Without a decision, an answer that names no source may rest on the recent chat it was given, so it is labelled too.
+		const usesChat = usesDecision
+			? citesOneOf(answerText, chatSources)
+			: chatSources.length > 0 || (recentMessages.some(isCitable) && !citesOneOf(answerText, sources));
 		const trimmed = Boolean(aiResult.contextTrimmed) || (aiResult.retryAttempts || 0) > 0;
 
 		const aiMetadata = {
@@ -238,6 +277,7 @@ export function createAiOrchestrator({
 			citations: sources,
 			sources,
 			usesChat,
+			usesDecision,
 			ai: true,
 			processingTime,
 			retryAttempts: aiResult.retryAttempts || 0,

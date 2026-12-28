@@ -54,6 +54,7 @@ describe('socket ai:ask', () => {
 		t.after(() => { globalThis.fetch = originalFetch; });
 
 		const orchestrator = createAiOrchestrator({
+			decisions: { listDecisions: async () => ({ items: [], total: 0 }) },
 			messages: {
 				requireMembership: async () => {},
 				createUserMessage: async (args) => ({ _id: new mongoose.Types.ObjectId(), createdAt: new Date(), ...args }),

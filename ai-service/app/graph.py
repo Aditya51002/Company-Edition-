@@ -1,4 +1,5 @@
 import asyncio
+import json
 import logging
 import re
 from datetime import datetime
@@ -13,7 +14,7 @@ from langgraph.graph import END, StateGraph
 
 from app.config import GLOBAL_SYSTEM_PROMPT, get_model_limits, settings
 from app.message_index import NEIGHBOUR_CHARS, chat_line
-from app.rag_store import embed_query
+from app.rag_store import embed_query, embed_statements
 from app.qdrant_store import search_group_chunks, search_group_messages
 
 logger = logging.getLogger("collix")
@@ -27,6 +28,16 @@ Reply with the rewritten question only."""
 _REFERS_BACK = re.compile(
     r"\b(he|she|they|it|its|that|this|those|these|him|her|hers|his|them|their|there|then|one|ones|same|else)\b"
     r"|^\s*(and|but|so|also|what about|how about|why)\b",
+    re.IGNORECASE,
+)
+# Groq's free plan allows 8,000 tokens a minute, answer included. Decisions get this part of it.
+DECISION_TOKENS = 1500
+# With a question about a change, the current ones get at most this much of it, so the old ones fit too.
+CURRENT_TOKENS_WITH_HISTORY = 1000
+# shortcut: English words only, let the model choose if groups ask in other languages.
+_ASKS_ABOUT_CHANGE = re.compile(
+    r"\b(chang\w*|replac\w*|switch\w*|withdr\w*|revers\w*|cancel\w*|histor\w*|previous\w*|before|earlier|former\w*|original\w*"
+    r"|used to|still|any ?more|no longer|old|instead|why)\b",
     re.IGNORECASE,
 )
 
@@ -57,6 +68,9 @@ class RagState(TypedDict, total=False):
     group_name: str
     workspace_prompt: str
     recent_messages: list[dict[str, Any]]
+    decisions: list[dict[str, Any]]
+    decision_totals: dict[str, int]
+    shown_decisions: list[dict[str, Any]]  # best first, the current ones before the old ones
     model: str
     temperature: float
     max_tokens: int
@@ -82,7 +96,7 @@ class RagState(TypedDict, total=False):
 
 
 # Chat and document text is written by people. It must not be able to close its marker and pose as instructions.
-_DATA_MARKER = re.compile(r"<(?=\s*(?:/\s*)?(?:chat_history|documents|question)\b)", re.IGNORECASE)
+_DATA_MARKER = re.compile(r"<(?=\s*(?:/\s*)?(?:chat_history|documents|decisions|question)\b)", re.IGNORECASE)
 
 
 # Nor may it write the label that names where a source comes from.
@@ -134,11 +148,11 @@ def _format_history(messages: list[dict[str, Any]], was_summarized: bool, zone: 
     return "\n".join(lines)
 
 
-def _format_context(chunks: list[dict[str, Any]], zone: ZoneInfo) -> str:
+def _format_context(chunks: list[dict[str, Any]], zone: ZoneInfo, first_number: int = 1) -> str:
     if not chunks:
         return "No relevant document or past message context found."
     parts = []
-    for idx, c in enumerate(chunks, start=1):
+    for idx, c in enumerate(chunks, start=first_number):
         meta = c.get("metadata", {})
         if meta.get("sourceType") == "message":
             when = _when(meta.get("sentAt"), zone)
@@ -150,6 +164,83 @@ def _format_context(chunks: list[dict[str, Any]], zone: ZoneInfo) -> str:
             label = f"Source: {meta.get('sourceId', 'unknown')}"
         parts.append(f"[Source {idx} | {_as_data(' '.join(label.split()))}]\n{_as_data(c['text'])}")
     return "\n\n".join(parts)
+
+
+_DECISION_LABELS = {
+    "active": "CONFIRMED DECISION, valid now",
+    "replaced": "REPLACED DECISION, no longer valid",
+    "withdrawn": "WITHDRAWN DECISION, no longer valid",
+}
+
+
+def _quoted(text: Any) -> str:
+    # On one line and with its quotes escaped, so typed text cannot add a line or a field of its own.
+    return _as_data(json.dumps(" ".join(str(text).split()), ensure_ascii=False))
+
+
+def _format_decision(decision: dict[str, Any], number: int, zone: ZoneInfo) -> str:
+    def person(key: str) -> str:
+        return _as_data(" ".join(str(decision.get(key) or "").split()) or "an unknown person")
+
+    lines = [
+        f"[Source {number} | {_DECISION_LABELS[decision['status']]}]",
+        f"Statement: {_quoted(decision['statement'])}",
+        f"Confirmed by {person('confirmedBy')} on {_when(decision['confirmedAt'], zone)}, "
+        f"from a message by {person('writtenBy')} written on {_when(decision['writtenAt'], zone)}",
+    ]
+    changed = _when(decision.get("changedAt"), zone)
+    if decision.get("replaces"):
+        lines.append(f"It replaced this earlier decision, no longer valid: {_quoted(decision['replaces'])}")
+    if decision["status"] == "replaced":
+        lines.append(f"Replaced on {changed} by: {_quoted(decision.get('replacedBy') or 'another decision')}")
+    if decision["status"] == "withdrawn":
+        reason = f"Reason: {_quoted(decision['withdrawReason'])}" if decision.get("withdrawReason") else "No reason was given."
+        lines.append(f"Withdrawn by {person('withdrawnBy')} on {changed}. {reason}")
+    return "\n".join(lines)
+
+
+def _format_decisions(shown: list[dict[str, Any]], totals: dict[str, int], zone: ZoneInfo) -> tuple[str, str]:
+    """The entries, and what the model must know about the ones that are not there."""
+    current = sum(decision["status"] == "active" for decision in shown)
+    missing, missing_past = totals.get("current", 0) - current, totals.get("past", 0) - (len(shown) - current)
+    if missing > 0:
+        note = (f"Only the decisions that fit the question best are shown. {missing} more that are valid now were left out. "
+                "If none of these covers the question, say that you did not see every decision. Never say that there are no others.")
+    elif current:
+        note = "These are all decisions of this group that are valid now."
+    else:
+        note = "This group has no confirmed decision that is valid now."
+    if missing_past > 0:
+        note += f" {missing_past} replaced or withdrawn decisions are not shown."
+    return "\n\n".join(_format_decision(d, n, zone) for n, d in enumerate(shown, start=1)) or "None.", note
+
+
+def choose_decisions(state: RagState, query_vector: list[float]) -> list[dict[str, Any]]:
+    """The decisions that fit the question best, within the token budget. Old ones only when the question is about a change."""
+    question = f"{state.get('question', '')} {state.get('search_query', '')}"
+    about_change = bool(_ASKS_ABOUT_CHANGE.search(question))
+    decisions = [d for d in state.get("decisions") or [] if about_change or d["status"] == "active"]
+    if not decisions:
+        return []
+    zone = _zone(state.get("time_zone"))
+    vectors = embed_statements([d["statement"] for d in decisions])
+    scored = [{**d, "score": sum(a * b for a, b in zip(query_vector, vector))} for d, vector in zip(decisions, vectors)]
+    scored.sort(key=lambda d: d["score"], reverse=True)
+
+    def fitting(wanted: list[dict[str, Any]], budget: int) -> tuple[list[dict[str, Any]], int]:
+        kept = []
+        for decision in wanted:
+            size = count_tokens(_format_decision(decision, 99, zone) + "\n\n")
+            if kept and size > budget:  # the best one always goes in, however long
+                break
+            kept.append(decision)
+            budget -= size
+        return kept, budget
+
+    past = [d for d in scored if d["status"] != "active"]
+    limit = CURRENT_TOKENS_WITH_HISTORY if past else DECISION_TOKENS
+    current, left = fitting([d for d in scored if d["status"] == "active"], limit)
+    return current + fitting(past, DECISION_TOKENS - limit + left)[0]
 
 
 def needs_rewrite(question: str) -> bool:
@@ -229,13 +320,22 @@ def retrieve_node(state: RagState) -> RagState:
     chunks = [{"text": (result["payload"].get("content") or "").strip(), "metadata": result["payload"], "score": result["score"]}
               for result in documents[:chunk_limit]]
     # Best first, so trimming to the token budget drops the weakest.
-    return {"chunks": sorted([*chunks, *past], key=lambda c: c["score"], reverse=True)}
+    return {
+        "chunks": sorted([*chunks, *past], key=lambda c: c["score"], reverse=True),
+        "shown_decisions": choose_decisions(state, query_vector),
+    }
 
 
-def build_citations(chunks: list[dict[str, Any]], messages: list[dict[str, Any]], answer: str) -> list[dict[str, Any]]:
-    """Everything the search found, then the recent messages the answer cites. "n" is the number the model was given."""
-    citations = []
-    for n, chunk in enumerate(chunks, start=1):
+def _cited_numbers(answer: str) -> set[int]:
+    return {int(number) for group in _CITED.findall(answer) for number in re.findall(r"\d+", group)}
+
+
+def build_citations(decisions: list[dict[str, Any]], chunks: list[dict[str, Any]], messages: list[dict[str, Any]], answer: str) -> list[dict[str, Any]]:
+    """The decisions the answer cites, everything the search found, then the recent messages the answer cites. "n" is the number the model was given."""
+    cited = _cited_numbers(answer)
+    citations = [{"sourceType": "decision", "n": n, "decisionId": d["id"], "similarityScore": round(d["score"], 3)}
+                 for n, d in enumerate(decisions, start=1) if n in cited]
+    for n, chunk in enumerate(chunks, start=len(decisions) + 1):
         meta, score = chunk["metadata"], round(chunk["score"], 3)
         if meta.get("sourceType") == "message":
             # One entry per message in the window, so each is shown under its own sender.
@@ -255,25 +355,26 @@ def build_citations(chunks: list[dict[str, Any]], messages: list[dict[str, Any]]
                 "similarityScore": score,
             }
         )
-    cited = {int(number) for group in _CITED.findall(answer) for number in re.findall(r"\d+", group)}
     citable = [m for m in messages if m.get("messageId")]
     citations += [{"sourceType": "message", "n": n, "messageId": m["messageId"]}
-                  for n, m in enumerate(citable, start=len(chunks) + 1) if n in cited]
+                  for n, m in enumerate(citable, start=len(decisions) + len(chunks) + 1) if n in cited]
     return citations
 
 
 def _assemble_prompts(state: RagState, chunks: list[dict[str, Any]], messages: list[dict[str, Any]], was_trimmed: bool):
     sys_parts = [GLOBAL_SYSTEM_PROMPT]
     if state.get("group_name"):
-        sys_parts.append(f'Active Group Workspace: "{" ".join(str(state["group_name"]).split())}"')
+        sys_parts.append(f'Active Group Workspace: "{_as_data(" ".join(str(state["group_name"]).split()))}"')
     if state.get("workspace_prompt"):
         sys_parts.append(state["workspace_prompt"].strip())
     system_prompt = "\n\n".join(sys_parts)
 
     was_summarized = len(state.get("recent_messages", [])) > len(messages)
     zone = _zone(state.get("time_zone"))
-    history_text = _format_history(messages, was_summarized, zone, first_number=len(chunks) + 1)
-    context_text = _format_context(chunks, zone)
+    decisions = state.get("shown_decisions") or []
+    decisions_text, decisions_note = _format_decisions(decisions, state.get("decision_totals") or {}, zone)
+    history_text = _format_history(messages, was_summarized, zone, first_number=len(decisions) + len(chunks) + 1)
+    context_text = _format_context(chunks, zone, first_number=len(decisions) + 1)
 
     user_parts = [
         f"Now: {datetime.now(zone).strftime('%A %-d %b %Y %H:%M')}. All times are in {zone.key}.",
@@ -287,6 +388,12 @@ def _assemble_prompts(state: RagState, chunks: list[dict[str, Any]], messages: l
         "<documents>",
         context_text,
         "</documents>",
+        "",
+        "Decisions confirmed in this group, from the app's own records:",
+        "<decisions>",
+        decisions_text,
+        "</decisions>",
+        decisions_note,
         "",
         f"Question: {_as_data(state['question'])}",
     ]
@@ -334,7 +441,10 @@ def _make_llm(state: RagState) -> ChatGroq:
 
 def _sources(state: RagState, answer: str) -> RagState:
     chunks = state.get("shown_chunks", [])
-    return {"citations": build_citations(chunks, state.get("shown_messages", []), answer), "confidence": compute_confidence(chunks)}
+    decisions = state.get("shown_decisions") or []
+    cited = _cited_numbers(answer)
+    used = [d for n, d in enumerate(decisions, start=1) if n in cited]
+    return {"citations": build_citations(decisions, chunks, state.get("shown_messages", []), answer), "confidence": compute_confidence([*chunks, *used])}
 
 
 async def generate_node(state: RagState) -> RagState:
@@ -396,7 +506,7 @@ rag_graph = build_rag_graph()
 
 
 def compute_confidence(chunks: list[dict[str, Any]]) -> dict[str, Any]:
-    """How well the best matches fit the question. Documents and chat alike; recent messages were not searched for."""
+    """How well the best matches fit the question. Documents, chat and cited decisions alike; recent messages were not searched for."""
     top_scores = sorted((chunk["score"] for chunk in chunks), reverse=True)[:3]
     if not top_scores:
         return {"level": "LOW", "score": 0}

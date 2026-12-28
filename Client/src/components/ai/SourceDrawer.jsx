@@ -3,6 +3,7 @@ import { ExternalLink, Copy, Check } from 'lucide-react';
 import { useState } from 'react';
 import toast from 'react-hot-toast';
 import Modal from '../shared/Modal.jsx';
+import { confirmedLine, ENDED, formatWhen } from '../../utils/decisions.js';
 import { openMessage } from '../../utils/openMessage.js';
 
 function SourceDrawer({ isOpen, onClose, source, documents = [], groupId: chatGroupId }) {
@@ -10,14 +11,27 @@ function SourceDrawer({ isOpen, onClose, source, documents = [], groupId: chatGr
 
   if (!source) return null;
 
-  if (source.sourceType === 'message') {
+  if (source.sourceType === 'message' || source.sourceType === 'decision') {
+    const isDecision = source.sourceType === 'decision';
     return (
-      <Modal isOpen={isOpen} onClose={onClose} size="md" sectionLabel="SOURCE EVIDENCE" title={`Source ${source.n}: chat message`}>
-        <p className="text-sm font-black uppercase tracking-[0.1em] text-groupBlue">
-          {source.senderName}{source.senderRole ? ` (${source.senderRole})` : ''}
-        </p>
-        <p className="mt-1 text-xs text-secondaryText">{new Date(source.sentAt).toLocaleString()}</p>
-        <blockquote className="mt-3 rounded-sm border-2 border-aiPurple/40 bg-[#12101b] p-3 text-sm leading-6 text-primaryText whitespace-pre-wrap">
+      <Modal isOpen={isOpen} onClose={onClose} size="md" sectionLabel="SOURCE EVIDENCE" title={`Source ${source.n}: ${isDecision ? 'decision' : 'chat message'}`}>
+        {isDecision ? (
+          <>
+            <p className="text-sm font-bold text-primaryText">{confirmedLine(source)}</p>
+            <p className="mt-1 text-xs text-secondaryText">
+              Confirmed {formatWhen(source.confirmedAt)}, message written {formatWhen(source.decidedAt)}.
+              {' '}When this answer was written: {(ENDED[source.status] || 'Current').toLowerCase()}.
+            </p>
+          </>
+        ) : (
+          <>
+            <p className="text-sm font-black uppercase tracking-[0.1em] text-groupBlue">
+              {source.senderName}{source.senderRole ? ` (${source.senderRole})` : ''}
+            </p>
+            <p className="mt-1 text-xs text-secondaryText">{new Date(source.sentAt).toLocaleString()}</p>
+          </>
+        )}
+        <blockquote className="mt-3 rounded-sm border-2 border-aiPurple/40 bg-[#12101b] p-3 text-sm leading-6 text-primaryText whitespace-pre-wrap [overflow-wrap:anywhere]">
           {source.snippet}
         </blockquote>
         <div className="mt-3 flex justify-end">
@@ -28,7 +42,7 @@ function SourceDrawer({ isOpen, onClose, source, documents = [], groupId: chatGr
             className="flex items-center gap-1.5 rounded-sm border-2 border-aiPurple bg-aiPurple px-3 py-1.5 text-xs font-black uppercase tracking-[0.1em] text-white hover:bg-aiPurple/80"
           >
             <ExternalLink className="h-3.5 w-3.5" />
-            <span>Open in chat</span>
+            <span>{isDecision ? 'Open the original message' : 'Open in chat'}</span>
           </button>
         </div>
       </Modal>

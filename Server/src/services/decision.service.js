@@ -62,6 +62,13 @@ export async function listDecisions({ orgId, groupId, userId, status, page, limi
 	return { items: await toDtos({ orgId, groupId }, items), page, limit, total, totalPages: Math.ceil(total / limit), hasNextPage: page * limit < total };
 }
 
+// These records as they are now. Ids that name no decision of this group are simply absent.
+export async function findDecisions({ orgId, groupId, ids }) {
+	const valid = ids.filter((id) => /^[a-f0-9]{24}$/i.test(id));
+	const items = await Decision.find({ orgId, group: groupId, _id: { $in: valid } }).populate(PEOPLE).lean();
+	return new Map((await toDtos({ orgId, groupId }, items)).map((decision) => [decision.id, decision]));
+}
+
 // Confirming a message that already is an active decision gives that decision, unchanged.
 export async function confirmDecision(request) {
 	const { orgId, groupId, actor, messageId, statement } = request;

@@ -84,6 +84,13 @@ def embed_query(text: str) -> list[float]:
     return _check_dimensions(vector)
 
 
+def embed_statements(texts: list[str]) -> list[list[float]]:
+    """For comparing with a question, so with the question's copy of the model."""
+    with _query_lock:
+        vectors = get_embeddings().embed_documents(texts)
+    return [_check_dimensions(vector) for vector in vectors]
+
+
 def _http_client() -> httpx.AsyncClient:
     # No redirects: a redirect could leave the allowlisted host (SSRF).
     return httpx.AsyncClient(timeout=30.0, follow_redirects=False)

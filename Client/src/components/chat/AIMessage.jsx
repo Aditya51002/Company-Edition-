@@ -104,9 +104,14 @@ function AIMessage({ messageItem, documents = [] }) {
         <ReactMarkdown components={markdownComponents}>{textContent}</ReactMarkdown>
       </div>
 
+      {meta.usesDecision && (
+        <p className="mt-3 rounded-sm border border-presenceGreen bg-presenceGreen/10 px-2 py-1 text-xs font-bold text-presenceGreen">
+          Based on a confirmed decision
+        </p>
+      )}
       {meta.usesChat && (
         <p className="mt-3 rounded-sm border border-warning bg-warning/10 px-2 py-1 text-xs font-bold text-warning">
-          Based on chat messages, not a confirmed decision
+          {meta.usesDecision ? 'Also uses chat messages, which are not confirmed decisions' : 'Based on chat messages, not a confirmed decision'}
         </p>
       )}
 
@@ -134,7 +139,7 @@ function AIMessage({ messageItem, documents = [] }) {
                 >
                   {src.n ? <span className="text-aiPurple">[{src.n}]</span> : null}
                   <span>{sourceTitle(src)}</span>
-                  {src.sourceType === 'message' && src.snippet ? (
+                  {['message', 'decision'].includes(src.sourceType) && src.snippet ? (
                     <span className="max-w-64 truncate font-normal normal-case tracking-normal text-secondaryText">“{src.snippet}”</span>
                   ) : null}
                   {src.page ? <span className="text-secondaryText">• Page {src.page}</span> : null}
@@ -178,7 +183,7 @@ function AIMessage({ messageItem, documents = [] }) {
                 </span>
               </div>
               <p className="mt-2 text-xs leading-5 text-secondaryText">
-                How closely the best matching documents and chat messages fit the question. It does not say the answer is right.
+                How closely the best matching documents, chat messages and decisions fit the question. It does not say the answer is right.
               </p>
             </div>
 

@@ -8,3 +8,9 @@ test('a chat source is named after who sent it, a document after its file', () =
   assert.equal(sourceTitle({ sourceType: 'message', senderName: 'Ravi' }), '💬 Ravi');
   assert.equal(sourceTitle({ name: 'plan.txt' }), '📄 plan.txt');
 });
+
+test('a decision is named after who confirmed it, and says when it is no longer valid', () => {
+  const decision = { sourceType: 'decision', status: 'active', confirmedBy: { name: 'Asha' }, decidedBy: { name: 'Ravi' }, snippet: 'We use MySQL' };
+  assert.equal(sourceTitle(decision), '⚖️ Current decision · confirmed by Asha');
+  assert.equal(sourceTitle({ ...decision, status: 'withdrawn' }), '⚖️ Withdrawn decision · confirmed by Asha');
+});
