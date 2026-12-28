@@ -5,6 +5,7 @@ const unwrap = (response) => response.data?.data || response.data;
 export const orgApi = {
   get: async () => unwrap(await axiosClient.get('/org')).organization,
   update: async ({ name, settings }) => unwrap(await axiosClient.patch('/org', { name, settings })).organization,
+  deleteSearchData: async () => unwrap(await axiosClient.delete('/org/search-data')).organization,
   listUsers: async ({ q, role, status, departmentId, page = 1, limit = 20 } = {}) =>
     unwrap(await axiosClient.get('/org/users', {
       params: { q: q || undefined, role: role || undefined, status: status || undefined, departmentId: departmentId || undefined, page, limit },

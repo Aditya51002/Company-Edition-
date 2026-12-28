@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import PromptTemplate from '../../models/PromptTemplate.js';
 import defaultLogger from '../../utils/logger.js';
+import { startAiWork } from '../aiSwitch.service.js';
 
 const AI_SERVICE_URL = (process.env.AI_SERVICE_URL || 'http://localhost:8000').replace(/\/+$/, '');
 
@@ -38,6 +39,7 @@ function cachePrompt(key, template) {
 	promptMemoryCache.set(key, template);
 }
 
+// Null when the company's AI is off and no prompt exists yet: it is written at the first question after that.
 // Templates are per company: identical configurations in two companies never share a template.
 export async function getOrCreateWorkspacePrompt(orgId, aiConfig = {}, logger = defaultLogger) {
 	if (!orgId) throw new Error('orgId is required for workspace prompts');
@@ -55,6 +57,9 @@ export async function getOrCreateWorkspacePrompt(orgId, aiConfig = {}, logger = 
 		cachePrompt(cacheKey, existingTemplate);
 		return existingTemplate;
 	}
+
+	const work = await startAiWork(orgId);
+	if (!work) return null;
 
 	let behavior = {
 		identity: `Workspace Assistant specializing in ${aiConfig.workspaceDomain || 'General Collaboration'} as a ${aiConfig.persona || 'Mentor'}.`,
@@ -75,6 +80,7 @@ export async function getOrCreateWorkspacePrompt(orgId, aiConfig = {}, logger = 
 				'X-AI-Service-Token': process.env.AI_SERVICE_TOKEN || '',
 			},
 			body: JSON.stringify({ aiConfiguration: aiConfig }),
+			signal: AbortSignal.timeout(30_000), // a question may be waiting for this
 		});
 		if (resp.ok) {
 			const data = await resp.json();
@@ -86,6 +92,7 @@ export async function getOrCreateWorkspacePrompt(orgId, aiConfig = {}, logger = 
 		logger.warn('Failed to fetch workspace prompt from AI service, using fallback', { error: err.message });
 	}
 
+	if (!(await work.isCurrent())) return null;
 	let newTemplate;
 	try {
 		newTemplate = await PromptTemplate.create({

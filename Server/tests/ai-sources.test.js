@@ -28,13 +28,13 @@ async function company(slug) {
 const post = async (who, group, message) => (await request(app).post(`/api/v1/groups/${group}/messages`).set(auth(who)).send({ message })).body.data.message.id;
 
 // Asks with the AI service replaced by one that returns these sources.
-async function ask(who, group, sources, question = 'who approved admin access for Ravi?') {
+async function ask(who, group, sources, question = 'who approved admin access for Ravi?', answer = 'see [Source 1]') {
 	const stub = globalThis.fetch;
 	let sent;
 	globalThis.fetch = (url, init) => {
 		if (!String(url).endsWith('/ask')) return stub(url, init);
 		sent = JSON.parse(init.body);
-		return Promise.resolve(new Response(JSON.stringify({ answer: 'see [Source 1]', sources, confidence: { level: 'HIGH', score: 0.7 } }), { status: 200 }));
+		return Promise.resolve(new Response(JSON.stringify({ answer, sources, confidence: { level: 'HIGH', score: 0.7 } }), { status: 200 }));
 	};
 	try {
 		const res = await request(app).post('/api/v1/ai/ask').set(auth(who)).send({ groupId: group, question });
@@ -87,6 +87,11 @@ test('only what people said may be cited, and the app says when chat was used', 
 	const fromFile = await ask(c, c.group, [document]);
 	assert.deepEqual(fromFile.sources, [document]);
 	assert.equal(fromFile.message.meta.usesChat, undefined, 'a document answer');
+	// The search found a file, but nothing says the answer came from it: recent chat was sent too.
+	for (const answer of ['It is in May.', 'It is in May [Source 7].']) {
+		const unclear = await ask(c, c.group, [document], undefined, answer);
+		assert.equal(unclear.message.meta.usesChat, true, answer);
+	}
 });
 
 const open = (who, group, id) => request(app).get(`/api/v1/groups/${group}/messages/${id}`).set(auth(who));

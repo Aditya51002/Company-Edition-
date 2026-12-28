@@ -3,12 +3,14 @@ import toast from 'react-hot-toast';
 import orgApi from '../../api/org.api.js';
 import LoadingSpinner from '../../components/common/LoadingSpinner.jsx';
 import useAuth from '../../hooks/useAuth.jsx';
+import AiSettings from './AiSettings.jsx';
 
 const errorMessage = (error, fallback) => error.response?.data?.message || error.message || fallback;
 
 function OrgSettingsPage() {
   const { user, orgRole, logout } = useAuth();
   const [form, setForm] = useState(null);
+  const [organization, setOrganization] = useState(null);
   const [saving, setSaving] = useState(false);
   const [candidates, setCandidates] = useState([]);
   const [newOwnerId, setNewOwnerId] = useState('');
@@ -17,7 +19,10 @@ function OrgSettingsPage() {
   useEffect(() => {
     orgApi
       .get()
-      .then((organization) => setForm({ name: organization.name, slug: organization.slug, allowEmployeeGroupCreation: organization.settings.allowEmployeeGroupCreation }))
+      .then((loaded) => {
+        setOrganization(loaded);
+        setForm({ name: loaded.name, slug: loaded.slug, allowEmployeeGroupCreation: loaded.settings.allowEmployeeGroupCreation });
+      })
       .catch((error) => toast.error(errorMessage(error, 'Failed to load company settings')));
     if (isOwner) {
       // shortcut: first 100 active users only; add search here if companies get larger
@@ -92,6 +97,8 @@ function OrgSettingsPage() {
           <button type="submit" className="brutal-button" disabled={saving}>{saving ? 'Saving...' : 'Save'}</button>
         </div>
       </form>
+
+      <AiSettings organization={organization} onChange={setOrganization} />
 
       {isOwner && (
         <section className="brutal-panel space-y-3 border-warning" aria-labelledby="transfer-heading">

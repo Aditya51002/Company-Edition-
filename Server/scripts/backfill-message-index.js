@@ -6,25 +6,28 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import mongoose from 'mongoose';
 import Message from '../src/models/Message.js';
-import { createMessageIndexer } from '../src/services/messageIndexer.service.js';
+import { NOT_INDEXED, createMessageIndexer } from '../src/services/messageIndexer.service.js';
+import { companiesWithAiOff } from '../src/services/aiSwitch.service.js';
 
-const NOT_INDEXED = { type: 'text', deleted: false, indexedAt: null, askedAi: { $ne: true } };
 const everyCompany = { skipOrgFilter: true };
 
 export async function backfillMessageIndex({ dryRun = false, indexer = createMessageIndexer(), log = console.log, waitMs = 5000, tries = 60 } = {}) {
-	const counts = await Message.aggregate([{ $match: NOT_INDEXED }, { $group: { _id: { orgId: '$orgId', group: '$group' }, count: { $sum: 1 } } }, { $sort: { _id: 1 } }]).option(everyCompany);
+	const off = await companiesWithAiOff();
+	if (off.length) log(`skipping ${off.length} company(ies) that turned AI off: ${off.join(', ')}`);
+	const wanted = { ...NOT_INDEXED, orgId: { $nin: off } };
+	const counts = await Message.aggregate([{ $match: wanted }, { $group: { _id: { orgId: '$orgId', group: '$group' }, count: { $sum: 1 } } }, { $sort: { _id: 1 } }]).option(everyCompany);
 	const groups = counts.map(({ _id, count }) => ({ orgId: String(_id.orgId), groupId: String(_id.group), count }));
 	const total = groups.reduce((sum, group) => sum + group.count, 0);
 	for (const group of groups) log(`company ${group.orgId} group ${group.groupId}: ${group.count}`);
 	log(`${total} message(s) in ${groups.length} group(s) are not indexed`);
 	if (dryRun || !total) return { total, groups, remaining: dryRun ? total : 0 };
 
-	await Message.updateMany(NOT_INDEXED, { $set: { indexPending: true } }, { timestamps: false }).setOptions(everyCompany);
+	await Message.updateMany(wanted, { $set: { indexPending: true } }, { timestamps: false }).setOptions(everyCompany);
 	let remaining = total;
 	// Gives up after `tries` passes with no progress: the AI service may only be busy with a document or the server's own batch.
 	for (let stuck = 0; remaining && stuck < tries;) {
 		await indexer.run();
-		const left = await Message.countDocuments({ ...NOT_INDEXED, indexPending: true }).setOptions(everyCompany);
+		const left = await Message.countDocuments({ ...wanted, indexPending: true }).setOptions(everyCompany);
 		stuck = left < remaining ? 0 : stuck + 1;
 		remaining = left;
 		if (remaining && stuck < tries) {

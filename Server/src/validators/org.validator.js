@@ -41,11 +41,12 @@ export function validateOrgUpdate(body = {}) {
 	if (body.name !== undefined) result.name = validateName(body.name);
 	if (body.settings !== undefined) {
 		if (!body.settings || typeof body.settings !== 'object') throw new ValidationError('settings must be an object');
-		const { allowEmployeeGroupCreation } = body.settings;
+		const { allowEmployeeGroupCreation, aiEnabled } = body.settings;
 		if (allowEmployeeGroupCreation !== undefined && typeof allowEmployeeGroupCreation !== 'boolean') {
 			throw new ValidationError('allowEmployeeGroupCreation must be a boolean');
 		}
-		result.settings = { allowEmployeeGroupCreation };
+		if (aiEnabled !== undefined && typeof aiEnabled !== 'boolean') throw new ValidationError('aiEnabled must be a boolean');
+		result.settings = { allowEmployeeGroupCreation, aiEnabled };
 	}
 	return result;
 }

@@ -152,7 +152,7 @@ export function createGroupService({ logger = defaultLogger } = {}) {
 		const template = await workspacePromptService.getOrCreateWorkspacePrompt(orgId, aiConfiguration, logger);
 		const group = await Group.findOneAndUpdate(
 			{ _id: groupId, orgId },
-			{ $set: { aiConfiguration, promptTemplate: template._id } },
+			{ $set: { aiConfiguration, promptTemplate: template?._id ?? null } },
 			{ returnDocument: 'after' },
 		).populate(fromParent('promptTemplate'));
 		eventBus.publish('AI_CONFIGURATION_UPDATED', { orgId: idString(orgId), groupId: idString(groupId), actorId: idString(actorId) });

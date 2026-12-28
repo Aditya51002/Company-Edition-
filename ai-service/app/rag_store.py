@@ -197,7 +197,7 @@ def _extract_pages(
 # shortcut: a thread cannot be stopped, so the time limit is checked between pages and batches;
 # use a separate process if one page can ever hang the parser.
 def _index_document(
-    raw_bytes: bytes, deadline: float, document_id: str, org_id: str, group_id: str, filename: str, mime_type: str
+    raw_bytes: bytes, deadline: float, document_id: str, org_id: str, group_id: str, filename: str, mime_type: str, ai_run: int = 0
 ) -> dict:
     _check_time(deadline)
     pages = _extract_pages(raw_bytes, filename, mime_type, deadline)
@@ -243,6 +243,7 @@ def _index_document(
         document_id=str(document_id),
         chunks=chunks,
         embeddings=vectors,
+        ai_run=ai_run,
     )
 
     return {
@@ -270,6 +271,7 @@ async def ingest_document(
     mime_type: str = "",
     storage_url: str | None = None,
     content_base64: str | None = None,
+    ai_run: int = 0,
 ) -> dict:
     key = str(document_id)
     if key in _active or len(_active) >= MAX_FILES_AT_ONCE:
@@ -279,7 +281,7 @@ async def ingest_document(
         deadline = time.monotonic() + INGEST_TIMEOUT_SECONDS
         raw_bytes = await _fetch_bytes(storage_url, content_base64)
         work = asyncio.get_running_loop().run_in_executor(
-            _workers, _index_and_free, key, raw_bytes, deadline, document_id, org_id, group_id, filename, mime_type
+            _workers, _index_and_free, key, raw_bytes, deadline, document_id, org_id, group_id, filename, mime_type, ai_run
         )
     except BaseException:
         _active.discard(key)

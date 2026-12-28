@@ -18,6 +18,7 @@ from app.qdrant_store import (
     QdrantUnavailableError,
     check_qdrant_ready,
     close_qdrant_client,
+    delete_company_vectors,
     delete_document_vectors,
     initialize_qdrant,
     VECTOR_DIMENSION,
@@ -60,6 +61,7 @@ class IngestRequest(BaseModel):
     mimeType: str = ""
     storageUrl: str | None = None
     contentBase64: str | None = None
+    aiRun: int = 0
 
 
 class AskOptions(BaseModel):
@@ -103,6 +105,11 @@ class DeleteDocumentRequest(BaseModel):
     groupId: str
 
 
+class DeleteCompanyRequest(BaseModel):
+    orgId: str = Field(min_length=1)
+    aiRun: int = Field(ge=1)
+
+
 class ContextLine(BaseModel):
     messageId: str = ""
     senderName: str = ""
@@ -123,6 +130,7 @@ class IndexMessagesRequest(BaseModel):
     orgId: str = Field(min_length=1)
     groupId: str = Field(min_length=1)
     messages: list[MessageItem] = Field(min_length=1, max_length=64)
+    aiRun: int = 0
 
 
 @app.get("/health")
@@ -148,6 +156,7 @@ async def ingest(req: IngestRequest, _auth: None = Depends(require_backend_token
             mime_type=req.mimeType,
             storage_url=req.storageUrl,
             content_base64=req.contentBase64,
+            ai_run=req.aiRun,
         )
     except FileRejected as exc:
         raise HTTPException(status_code=422, detail={"code": "FILE_REJECTED", "message": str(exc)}) from exc
@@ -166,7 +175,7 @@ async def ingest(req: IngestRequest, _auth: None = Depends(require_backend_token
 @app.post("/index-messages")
 async def index_chat_messages(req: IndexMessagesRequest, _auth: None = Depends(require_backend_token)):
     try:
-        indexed = await index_messages(req.orgId, req.groupId, [message.model_dump() for message in req.messages])
+        indexed = await index_messages(req.orgId, req.groupId, [message.model_dump() for message in req.messages], req.aiRun)
         return {"indexed": indexed}
     except IngestBusy as exc:
         raise HTTPException(status_code=503, detail={"code": "BUSY"}) from exc
@@ -249,6 +258,19 @@ async def delete_document(req: DeleteDocumentRequest, _auth: None = Depends(requ
             document_id=req.documentId,
         )
         return {"documentId": req.documentId, "deletedCount": deleted_count}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=redact(str(exc))) from exc
+    except QdrantConfigurationError as exc:
+        raise HTTPException(status_code=500, detail=public_message()) from exc
+    except QdrantUnavailableError as exc:
+        raise HTTPException(status_code=503, detail=public_message()) from exc
+
+
+@app.post("/delete-company")
+async def delete_company(req: DeleteCompanyRequest, _auth: None = Depends(require_backend_token)):
+    try:
+        await asyncio.to_thread(delete_company_vectors, org_id=req.orgId, ai_run=req.aiRun)
+        return {"deleted": True}
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=redact(str(exc))) from exc
     except QdrantConfigurationError as exc:
