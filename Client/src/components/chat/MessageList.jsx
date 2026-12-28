@@ -34,6 +34,8 @@ function MessageList({
   activeGroupKey,
   isDecision,
   onMarkDecision,
+  isOffered,
+  onDismissOffer,
 }) {
   const { user: currentUser } = useAuth();
   const { socket, isConnected } = useSocket();
@@ -113,6 +115,18 @@ function MessageList({
     }
     previousCountRef.current = currentCount;
   }, [messages]);
+
+  // An offer comes just after its message and makes it taller, so the end of the chat stays in view.
+  useEffect(() => {
+    if (initialScrollDoneRef.current && shouldStickToBottomRef.current) scrollToBottom();
+  }, [isOffered]);
+
+  // The button is gone after this. Someone using the keyboard goes on at "Mark as decision", which takes its place.
+  const dismissOffer = (event, message) => {
+    const row = event.detail === 0 && event.currentTarget.closest('[data-message-id]');
+    onDismissOffer(message.id);
+    if (row) requestAnimationFrame(() => row.querySelector('button')?.focus());
+  };
 
   // IntersectionObserver Viewport Detection for Read Receipts
   useEffect(() => {
@@ -256,7 +270,14 @@ function MessageList({
                           <div className="mt-1 inline-block max-w-[min(720px,100%)] whitespace-pre-wrap border-2 border-border bg-[#11161f] px-3 py-2 text-sm leading-6 text-primaryText [overflow-wrap:anywhere] shadow-[4px_4px_0px_0px_#000]">
                             {item.message}
                           </div>
-                          {onMarkDecision && item.meta?.canBeDecision && !isDecision(item) && (
+                          {onMarkDecision && isOffered(item) && (
+                            <div role="group" aria-label="Save this as a decision?" className="mt-1 flex flex-wrap items-center gap-x-3 text-xs text-secondaryText">
+                              <span className="flex items-center gap-1"><Gavel className="h-3.5 w-3.5" aria-hidden="true" /> Save this as a decision?</span>
+                              <button type="button" className="h-7 px-1 font-bold text-primaryText underline" onClick={() => onMarkDecision(item)}>Save</button>
+                              <button type="button" className="h-7 px-1 font-bold underline hover:text-primaryText" onClick={(event) => dismissOffer(event, item)}>Dismiss</button>
+                            </div>
+                          )}
+                          {onMarkDecision && item.meta?.canBeDecision && !isDecision(item) && !isOffered(item) && (
                             <button
                               type="button"
                               onClick={() => onMarkDecision(item)}
