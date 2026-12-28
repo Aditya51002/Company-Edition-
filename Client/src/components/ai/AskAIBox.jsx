@@ -16,6 +16,7 @@ function AskAIBox({ onUploadDocuments, onAddDocuments, onOpenDocuments, onAskAi,
 
   const isTypingRef = useRef(false);
   const pendingRef = useRef(null);
+  const pendingAiRef = useRef(null);
   const inactivityTimerRef = useRef(null);
 
   const textareaRef = useRef(null);
@@ -133,9 +134,14 @@ function AskAIBox({ onUploadDocuments, onAddDocuments, onOpenDocuments, onAskAi,
       setPlusOpen(false);
       setSending(true);
       // The text stays in the box until the AI has answered, so a refusal or failure loses nothing.
-      Promise.resolve(onAskAi?.(route.text)).then((answered) => {
+      // The same id on a second try, so the group sees the question once and gets one answer.
+      pendingAiRef.current = pendingSend(pendingAiRef.current, activeGroupId, route.text);
+      Promise.resolve(onAskAi?.(route.text, pendingAiRef.current.id)).then((answered) => {
         setSending(false);
-        if (answered) setQuestion('');
+        if (answered) {
+          pendingAiRef.current = null;
+          setQuestion('');
+        }
       });
       return;
     }

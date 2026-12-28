@@ -85,6 +85,8 @@ const messageSchema = new Schema(
 		indexPending: { type: Boolean },
 		indexedAt: { type: Date },
 		senderRole: { type: String },
+		// A question put to the AI. Kept out of the search index, where it would be found instead of its answer.
+		askedAi: { type: Boolean },
 		mentions: { type: [mentionSchema], default: [] },
 		reactions: { type: [reactionSchema], default: [] },
 		readBy: { type: [readReceiptSchema], default: [] },

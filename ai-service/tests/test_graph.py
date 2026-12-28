@@ -34,6 +34,7 @@ class RagGraphTests(unittest.IsolatedAsyncioTestCase):
         with (
             patch.object(graph, "embed_query", return_value=[0.0] * 384),
             patch.object(graph, "search_group_chunks", return_value=[group_result]) as search,
+            patch.object(graph, "search_group_messages", return_value=[]),
             patch.object(graph, "ChatGroq", return_value=llm),
         ):
             result = await graph.rag_graph.ainvoke(

@@ -20,7 +20,7 @@ export function createMessageIndexer({ batchSize = 16, delayMs = 2000, sweepMs =
 	// Cut by time and then id: many messages can share one time, and the window must still reach each of them.
 	async function buildBatch(orgId, groupId, oldest) {
 		const { createdAt, _id } = oldest;
-		const load = (side, idSide, order, limit) => Message.find({ orgId, group: groupId, type: 'text', deleted: false,
+		const load = (side, idSide, order, limit) => Message.find({ orgId, group: groupId, type: 'text', deleted: false, askedAi: { $ne: true },
 			$or: [{ createdAt: { [side]: createdAt } }, { createdAt, _id: { [idSide]: _id } }] })
 			.sort({ createdAt: order, _id: order }).limit(limit).select('sender senderRole message createdAt indexPending').lean();
 		const [earlier, later] = await Promise.all([

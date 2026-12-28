@@ -23,8 +23,14 @@ def _embed(texts: list[str]) -> list[list[float]]:
     return [_check_dimensions(vector) for vector in _embeddings().embed_documents(texts)]
 
 
+def chat_line(name: str, text: str) -> str:
+    """One message as "Name: text". The name stays on one line and further lines are indented, so typed text cannot pass for another person's message."""
+    name = " ".join(str(name or "").split()) or "User"
+    return f"{name}: " + "\n    ".join(str(text).splitlines())  # every kind of line break
+
+
 def _line(entry: dict) -> str:
-    return f"{entry['senderName'] or 'User'}: {entry['text']}"
+    return chat_line(entry["senderName"], entry["text"])
 
 
 def _index(org_id: str, group_id: str, messages: list[dict]) -> None:

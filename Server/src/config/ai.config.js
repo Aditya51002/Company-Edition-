@@ -12,7 +12,8 @@ export const AI_CONFIG = Object.freeze({
 
 	// RAG & Retrieval parameters
 	retrieval: Object.freeze({
-		similarityThreshold: parseFloat(process.env.AI_SIMILARITY_THRESHOLD || '0.5'),
+		similarityThreshold: parseFloat(process.env.AI_SIMILARITY_THRESHOLD || '0.35'),
+		messageSimilarityThreshold: parseFloat(process.env.AI_MESSAGE_SIMILARITY_THRESHOLD || '0.35'),
 		candidateLimit: parseInt(process.env.AI_CANDIDATE_LIMIT || '10', 10),
 		contextChunkLimit: parseInt(process.env.AI_CONTEXT_CHUNK_LIMIT || '4', 10),
 		recentMessagesLimit: parseInt(process.env.AI_RECENT_MESSAGES_LIMIT || '15', 10),
@@ -25,7 +26,7 @@ export const AI_CONFIG = Object.freeze({
 	}),
 
 	// Versioning
-	promptVersion: 'v1.0',
+	promptVersion: 'v1.1',
 });
 
 export default AI_CONFIG;
