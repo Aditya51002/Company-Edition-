@@ -1,3 +1,4 @@
+import Decision from '../models/Decision.js';
 import GroupMember from '../models/GroupMember.js';
 import Message from '../models/Message.js';
 import { DEFAULT_PAGE, DEFAULT_PAGE_SIZE } from '../constants/pagination.js';
@@ -130,6 +131,13 @@ export function createMessageService({ indexer, logger = defaultLogger } = {}) {
 		return new Map(items.map((item) => [String(item._id), item]));
 	}
 
+	// Marks the messages that are an active decision now, with one query for the whole page.
+	async function addDecisions(orgId, groupId, items) {
+		const decisions = await Decision.find({ orgId, group: groupId, status: 'active', message: { $in: items.map((item) => item._id) } }).select('message').lean();
+		const ids = new Map(decisions.map((decision) => [String(decision.message), decision._id]));
+		for (const item of items) item.decisionId = ids.get(String(item._id));
+	}
+
 	async function listMessages({ orgId, groupId, requesterId, page = DEFAULT_PAGE, limit = DEFAULT_PAGE_SIZE }) {
 		await requireMembership(orgId, groupId, requesterId);
 		const pagination = validatePagination({ page, limit });
@@ -139,6 +147,7 @@ export function createMessageService({ indexer, logger = defaultLogger } = {}) {
 				.populate(fromParent('sender', 'name username loginId avatar presence accountStatus')).populate(fromParent('readBy.user', 'name username avatar')).lean(),
 			Message.countDocuments(filter),
 		]);
+		await addDecisions(orgId, groupId, items);
 		return { items: items.reverse(), ...pagination, total, totalPages: Math.ceil(total / pagination.limit), hasNextPage: pagination.page * pagination.limit < total };
 	}
 

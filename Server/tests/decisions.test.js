@@ -230,9 +230,11 @@ test('a failure in the middle of replacing changes nothing', async () => {
 test('only an active decision can be replaced or withdrawn, and the history stays', async () => {
 	const first = await newDecision('first');
 	const second = ok(await replace(team.asha, first.id, first.messageId, 'first, better worded'));
-	assert.equal(second.decision.replaces, first.id);
+	assert.deepEqual(second.decision.replaces, { id: first.id, statement: 'first' });
+	assert.equal(second.decision.replacedBy, null);
 	assert.equal(second.decision.messageId, first.messageId, 'the same message can carry the new wording');
-	assert.deepEqual(second.replaced, { ...first, status: 'replaced' });
+	assert.deepEqual(second.replaced, { ...first, status: 'replaced', changedAt: second.replaced.changedAt, replacedBy: { id: second.decision.id, statement: 'first, better worded' } });
+	assert.ok(second.replaced.changedAt > first.changedAt);
 	const { decision: gone } = ok(await withdraw(team.adam, second.decision.id, { reason: ' the client left ' }));
 	assert.equal(gone.status, 'withdrawn');
 	assert.equal(gone.withdrawnBy.name, 'Adam');
@@ -264,7 +266,7 @@ test('the database itself refuses a second active decision, a second replacement
 	await assert.rejects(Decision.create(copy), { code: 11000 });
 	const replacement = ok(await replace(team.asha, decision.id, await say(team.ravi, 'the replacement'))).decision;
 	const message = await say(team.ravi, 'a second replacement');
-	await assert.rejects(Decision.create({ ...copy, message, replaces: replacement.replaces }), { code: 11000 });
+	await assert.rejects(Decision.create({ ...copy, message, replaces: replacement.replaces.id }), { code: 11000 });
 	await Decision.updateOne({ _id, orgId: copy.orgId }, { $set: { statement: 'changed', message, decidedBy: team.asha.id, decidedAt: new Date(0), confirmedBy: team.ravi.id } });
 	const { updatedAt: _, status, ...after } = await stored(decision.id);
 	assert.equal(status, 'replaced');
@@ -285,6 +287,34 @@ test('the list is paged, newest first, and can show only the active or the past 
 	assert.deepEqual(await page('?limit=2&page=3'), { ids: ids.slice(4), total: 5, more: false });
 	assert.deepEqual(await page('?status=active'), { ids: [ids[0], ...ids.slice(2)], total: 4, more: false });
 	assert.deepEqual(await page('?status=past'), { ids: [ids[1]], total: 1, more: false });
+	// The oldest one changed last. What replaced it is on another page of another list, its wording comes along.
+	const next = ok(await replace(team.asha, ids[4], await say(team.asha, 'newer', place), 'newer', place)).decision;
+	assert.deepEqual((await page('?status=past')).ids, [ids[4], ids[1]]);
+	const [latest] = ok(await list(team.asha, '?status=past&limit=1', place)).decisions;
+	assert.deepEqual(latest.replacedBy, { id: next.id, statement: 'newer' });
+});
+
+test('a page of messages says which are decisions and which can become one, with one query', async () => {
+	const place = await newGroup(team.asha, 'badges');
+	const [plain, active, gone, old] = [await say(team.asha, 'plain', place), await say(team.asha, 'active', place), await say(team.asha, 'gone', place), await say(team.asha, 'old', place)];
+	const decided = ok(await confirm(team.asha, active, 'active', place)).decision;
+	ok(await withdraw(team.asha, ok(await confirm(team.asha, gone, 'gone', place)).decision.id, {}, place));
+	const next = await say(team.asha, 'next', place);
+	const replacement = ok(await replace(team.asha, ok(await confirm(team.asha, old, 'old', place)).decision.id, next, 'next', place)).decision;
+	const base = { orgId: team.boss.orgId, group: place, message: 'not a decision' };
+	const [question, answer] = await Message.create([{ ...base, type: 'text', sender: team.asha.id, askedAi: true }, { ...base, type: 'ai' }]);
+	const { find } = Decision;
+	let queries = 0;
+	Decision.find = function counted(...args) { queries += 1; return find.apply(this, args); };
+	let messages;
+	try { ({ messages } = ok(await request(app).get(`/api/v1/groups/${place}/messages`).set(auth(team.asha)))); }
+	finally { Decision.find = find; }
+	assert.equal(queries, 1);
+	const meta = Object.fromEntries(messages.map((message) => [message.id, [message.meta.canBeDecision, message.meta.decisionId]]));
+	assert.deepEqual(meta, {
+		[plain]: [true, undefined], [active]: [true, decided.id], [gone]: [true, undefined], [old]: [true, undefined], [next]: [true, replacement.id],
+		[question.id]: [undefined, undefined], [answer.id]: [undefined, undefined],
+	});
 });
 
 test('changes reach only the live connections of that group, and the audit log without the text', async () => {

@@ -1,3 +1,4 @@
+import { canBeDecision } from '../constants/messageTypes.js';
 import { toUserDto } from './user.mapper.js';
 
 function getId(value) {
@@ -22,6 +23,8 @@ export function toMessageDto(message, { author } = {}) {
 		edited: Boolean(message.edited),
 		deleted: Boolean(message.deleted),
 	};
+	if (canBeDecision(message)) metadata.canBeDecision = true;
+	if (message.decisionId) metadata.decisionId = getId(message.decisionId);
 	if (message.aiMetadata?.sources) metadata.sources = message.aiMetadata.sources;
 	if (message.aiMetadata?.citations) metadata.citations = message.aiMetadata.citations;
 	if (message.aiMetadata?.confidence) metadata.confidence = message.aiMetadata.confidence;

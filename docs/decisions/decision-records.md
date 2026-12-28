@@ -14,6 +14,8 @@
 - Replacing runs in a transaction and only touches a record that is still active. When two people replace at once, MongoDB makes one of them start again, and they get "This decision was already replaced".
 - The server builds these indexes when it starts, and does not start without them.
 
+**What the screens get.** `meta.canBeDecision` on a message uses the same rule the server checks when confirming. `meta.decisionId` names the active decision a message is; one query finds them for a whole page. `replaces` and `replacedBy` carry the wording of the other decision, which may be on another page of the list. The past list is sorted by the last change.
+
 **Live updates.** One event, `decision:changed`, with every record that changed, sent only to the group's room. It is sent after the change is stored. The audit log gets ids only, never the wording or the reason.
 
 **Trade-offs.** Transactions need MongoDB as a replica set, which MongoDB Cloud always is. On a single plain server replacing fails and changes nothing; there is no fallback, because that could leave two halves.

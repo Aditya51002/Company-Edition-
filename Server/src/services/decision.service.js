@@ -1,6 +1,7 @@
 import mongoose from 'mongoose';
 import Decision from '../models/Decision.js';
 import Message from '../models/Message.js';
+import { canBeDecision } from '../constants/messageTypes.js';
 import { fromParent } from '../models/plugins/requireOrgFilter.js';
 import { toDecisionDto } from '../mappers/decision.mapper.js';
 import { getIO } from '../socket/index.js';
@@ -12,16 +13,28 @@ import groupService from './group.service.js';
 const PEOPLE = ['decidedBy', 'confirmedBy', 'withdrawnBy'].map((path) => fromParent(path, 'name username avatar accountStatus'));
 const isDuplicate = (error) => error?.code === 11000;
 
-async function read(filter) {
-	const decision = await Decision.findOne(filter).populate(PEOPLE).lean();
-	return decision && toDecisionDto(decision);
+// Each with the wording of the one it replaced and the one that replaced it: in a paged list those may be on another page.
+async function toDtos({ orgId, groupId }, decisions) {
+	const related = await Decision.find({
+		orgId, group: groupId,
+		$or: [{ _id: { $in: decisions.map(({ replaces }) => replaces).filter(Boolean) } }, { replaces: { $in: decisions.map(({ _id }) => _id) } }],
+	}).select('statement replaces').lean();
+	return decisions.map((decision) => toDecisionDto(decision, {
+		replaces: related.find(({ _id }) => String(_id) === String(decision.replaces)),
+		replacedBy: related.find(({ replaces }) => String(replaces) === String(decision._id)),
+	}));
+}
+
+async function read(request, filter) {
+	const decision = await Decision.findOne({ orgId: request.orgId, group: request.groupId, ...filter }).populate(PEOPLE).lean();
+	return decision && (await toDtos(request, [decision]))[0];
 }
 
 // The part of a record that comes from the saved message, never from the client.
 async function fromMessage({ orgId, groupId, messageId }) {
-	const message = await Message.findOne({ _id: messageId, orgId, group: groupId, deleted: false }).select('type askedAi sender createdAt').lean();
+	const message = await Message.findOne({ _id: messageId, orgId, group: groupId, deleted: false }).select('type askedAi deleted sender createdAt').lean();
 	if (!message) throw new NotFoundError('Message');
-	if (message.type !== 'text' || message.askedAi || !message.sender) {
+	if (!canBeDecision(message)) {
 		throw new ValidationError('Only a text message that a person wrote to the group can become a decision');
 	}
 	return { orgId, group: groupId, message: message._id, decidedBy: message.sender, decidedAt: message.createdAt };
@@ -33,18 +46,20 @@ function announce({ orgId, groupId, actor, ip }, action, decisions) {
 	getIO()?.to(`group:${groupId}`).emit(SOCKET_EVENTS.DECISION_CHANGED, { groupId, decisions });
 	audit.record({
 		orgId, actorId: actor._id, action, targetType: 'decision', targetId: decision.id, ip,
-		meta: { groupId, messageId: decision.messageId, ...(decision.replaces && { replaces: decision.replaces }) },
+		meta: { groupId, messageId: decision.messageId, ...(decision.replaces && { replaces: decision.replaces.id }) },
 	});
 }
 
 export async function listDecisions({ orgId, groupId, userId, status, page, limit }) {
 	await groupService.verifyMemberAccess({ orgId, groupId, userId });
 	const filter = { orgId, group: groupId, ...(status && { status: status === 'active' ? 'active' : { $ne: 'active' } }) };
+	// The past ones by when they were replaced or withdrawn, so the latest change is on top.
+	const newest = status === 'past' ? { updatedAt: -1, _id: -1 } : { createdAt: -1, _id: -1 };
 	const [items, total] = await Promise.all([
-		Decision.find(filter).sort({ createdAt: -1, _id: -1 }).skip((page - 1) * limit).limit(limit).populate(PEOPLE).lean(),
+		Decision.find(filter).sort(newest).skip((page - 1) * limit).limit(limit).populate(PEOPLE).lean(),
 		Decision.countDocuments(filter),
 	]);
-	return { items: items.map(toDecisionDto), page, limit, total, totalPages: Math.ceil(total / limit), hasNextPage: page * limit < total };
+	return { items: await toDtos({ orgId, groupId }, items), page, limit, total, totalPages: Math.ceil(total / limit), hasNextPage: page * limit < total };
 }
 
 // Confirming a message that already is an active decision gives that decision, unchanged.
@@ -54,12 +69,12 @@ export async function confirmDecision(request) {
 	const source = await fromMessage(request);
 	try {
 		const { _id } = await Decision.create({ ...source, statement, confirmedBy: actor._id });
-		const decision = await read({ _id, orgId });
+		const decision = await read(request, { _id });
 		announce(request, 'decision.created', [decision]);
 		return { decision, isNew: true };
 	} catch (error) {
 		if (!isDuplicate(error)) throw error;
-		const decision = await read({ orgId, group: groupId, message: messageId, status: 'active' });
+		const decision = await read(request, { message: messageId, status: 'active' });
 		if (!decision) throw new ConflictError('This decision was changed at the same moment. Please try again');
 		return { decision, isNew: false };
 	}
@@ -87,7 +102,7 @@ export async function replaceDecision(request) {
 		if (isDuplicate(error)) throw new ConflictError('This message is already another active decision');
 		throw error;
 	}
-	const [decision, replaced] = await Promise.all([read({ _id, orgId }), read({ _id: decisionId, orgId })]);
+	const [decision, replaced] = await Promise.all([read(request, { _id }), read(request, { _id: decisionId })]);
 	announce(request, 'decision.replaced', [decision, replaced]);
 	return { decision, replaced };
 }
@@ -100,7 +115,7 @@ export async function withdrawDecision(request) {
 		{ $set: { status: 'withdrawn', withdrawnBy: actor._id, withdrawnAt: new Date(), ...(reason && { withdrawReason: reason }) } },
 	);
 	if (!matchedCount) throw await notActive(request);
-	const decision = await read({ _id: decisionId, orgId });
+	const decision = await read(request, { _id: decisionId });
 	announce(request, 'decision.withdrawn', [decision]);
 	return decision;
 }

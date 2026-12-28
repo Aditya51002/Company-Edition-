@@ -23,3 +23,6 @@ export const TEXT_REQUIRED_MESSAGE_TYPES = Object.freeze([
 	MESSAGE_TYPES.AI,
 ]);
 export const MAX_MESSAGE_LENGTH = 10_000;
+
+// What a person wrote to the group: not an AI answer, a question to the AI, a system message or a deleted one.
+export const canBeDecision = (message) => message.type === 'text' && !message.askedAi && !message.deleted && Boolean(message.sender);
