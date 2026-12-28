@@ -14,8 +14,8 @@ class Settings(BaseSettings):
     ai_temperature: float = 0.2
     ai_max_tokens: int = 2500
     ai_top_p: float = 1.0
-    ai_similarity_threshold: float = 0.5
-    ai_message_similarity_threshold: float = 0.5
+    ai_similarity_threshold: float = 0.35  # measured with scripts/search_test.py
+    ai_message_similarity_threshold: float = 0.35
     ai_candidate_limit: int = 10
     ai_context_chunk_limit: int = 4
     prompt_version: str = "v1.1"
