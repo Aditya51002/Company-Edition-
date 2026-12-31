@@ -214,7 +214,7 @@ export function createMessageService({ indexer, logger = defaultLogger } = {}) {
 		return message;
 	}
 
-	return { createSystemMessage, createUserMessage, findAskedQuestion, findSources, getMessageContext, getRecentConversation, listMessages, markMessageRead, requireMembership };
+	return { addCurrentRoles, createSystemMessage, createUserMessage, findAskedQuestion, findSources, getMessageContext, getRecentConversation, listMessages, markMessageRead, requireMembership };
 }
 
 const messageService = createMessageService({ indexer: messageIndexer });

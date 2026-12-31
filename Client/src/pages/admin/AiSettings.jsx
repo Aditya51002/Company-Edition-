@@ -11,6 +11,7 @@ const SENT = [
     items: [
       'When someone asks @AI: the question, the group\'s name and AI settings, the group\'s most recent messages, and the parts of its older messages and files that fit the question. Messages go with the sender\'s name, group role and time.',
       'With each question: the group\'s confirmed decisions, or the ones that fit best if there are many. Each goes with the names of the person who confirmed it and the person who wrote the message, both dates, and what it replaced. If the question is about a change, also replaced and withdrawn decisions, with the reason and the name of the person who withdrew them.',
+      'When someone asks for a summary of what they missed: the group\'s messages of that time, the newest first until the limit is reached. They go with the sender\'s name, group role and time, the names of attached files if there is no text, and a mark if the message is a confirmed decision.',
       'When someone creates a group with AI settings, or changes them: those settings.',
     ],
   },

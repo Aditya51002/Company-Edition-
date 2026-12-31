@@ -1,3 +1,4 @@
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -18,6 +19,12 @@ class Settings(BaseSettings):
     ai_message_similarity_threshold: float = 0.35
     ai_candidate_limit: int = 10
     ai_context_chunk_limit: int = 4
+    # Catch-up summaries. Groq's free plan allows 8,000 tokens a minute, answers included. So one request is all that fits there:
+    # with a higher limit for a minute, a long catch-up uses more requests, up to the maximum.
+    catch_up_max_requests: int = Field(default=3, ge=1)
+    catch_up_request_tokens: int = Field(default=7000, ge=4000)
+    catch_up_tokens_per_minute: int = Field(default=8000, ge=1)
+    catch_up_answer_tokens: int = Field(default=2500, ge=200)  # too few and Groq refuses the unfinished answer
     prompt_version: str = "v1.3"
     allowed_models: str = ""
     storage_allowed_hosts: str = "ik.imagekit.io"

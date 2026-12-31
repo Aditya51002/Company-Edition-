@@ -50,7 +50,7 @@ def _encoder():
 def count_tokens(text: str) -> int:
     if not text:
         return 0
-    return len(_encoder().encode(text))
+    return len(_encoder().encode(text, disallowed_special=()))  # people may type <|endoftext|>
 
 
 def is_prompt_too_large(err: Exception) -> bool:

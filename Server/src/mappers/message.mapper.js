@@ -11,6 +11,18 @@ function toReceiptDto(receipt) {
 	return { user: toUserDto(receipt.user) || { id: getId(receipt.user) }, readAt: receipt.readAt };
 }
 
+// A message named as a source: who really sent it, and when, comes from the stored message.
+export function toMessageSource(message) {
+	const text = message.message || '';
+	return {
+		messageId: getId(message),
+		senderName: message.sender?.name || message.sender?.username || 'User',
+		senderRole: message.senderRole || '',
+		sentAt: message.createdAt,
+		snippet: text.length > 280 ? `${text.slice(0, 280)}...` : text,
+	};
+}
+
 export function toMessageDto(message, { author } = {}) {
 	if (!message) return null;
 	const metadata = {
