@@ -151,6 +151,7 @@ test('client options.model never reaches the AI service request', async () => {
 			decisions: { listDecisions: async () => ({ items: [], total: 0 }) },
 			messages: {
 				requireMembership: async () => {},
+				memberNames: async () => [],
 				createUserMessage: async (args) => ({ _id: 'q1', ...args }),
 				getRecentConversation: async ({ limit }) => { recentLimit = limit; return []; },
 				createSystemMessage: async (args) => ({ _id: 'm1', ...args }),

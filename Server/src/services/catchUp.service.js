@@ -59,12 +59,13 @@ async function findMentions({ orgId, groupId, userId }, filter) {
 async function readSummary(request, filter, total) {
 	const { orgId, groupId } = request;
 	const messages = (await Message.find(filter).sort(NEWEST_FIRST).limit(MESSAGES_READ).populate(fromParent('sender', 'name username')).lean()).reverse();
-	const [recorded] = await Promise.all([
+	const [recorded, memberNames] = await Promise.all([
 		findRecordedMessages({ orgId, groupId, messageIds: messages.map(({ _id }) => _id) }),
+		messageService.memberNames(orgId, groupId),
 		messageService.addCurrentRoles(orgId, groupId, messages),
 	]);
 	try {
-		return { status: 'ready', ...(await summarize({ ...request, messages, recorded, total })) };
+		return { status: 'ready', ...(await summarize({ ...request, messages, memberNames, recorded, total })) };
 	} catch (error) {
 		if (error instanceof AiOffError || error instanceof RateLimitError) return { status: 'missing', reason: error.code, message: error.message };
 		const busy = error.code === 'AI_BUSY';

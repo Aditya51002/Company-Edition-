@@ -40,6 +40,7 @@ async def main(number: str) -> int:
     messages = [{"messageId": f"m{i}", "senderName": name, "senderRole": "member", "sentAt": f"{DAY}10:{i:02}:00Z", "type": "text", "message": text}
                 for i, (name, text) in enumerate(chat)]
     state = {"org_id": "made-up", "group_id": "made-up", "question": question, "group_name": "Launch team", "recent_messages": messages,
+             "member_names": graph.name_keys(["Asha", "Ravi", "Meera"]),
              "decisions": [MYSQL], "decision_totals": {"current": 1, "past": 1}, "model": settings.groq_model}
     with patch.object(graph, "search_group_chunks", return_value=[]), patch.object(graph, "search_group_messages", return_value=[]), \
             patch.object(graph, "ChatGroq", partial(graph.ChatGroq, max_retries=0)):

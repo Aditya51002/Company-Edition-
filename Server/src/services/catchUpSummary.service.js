@@ -50,7 +50,7 @@ function checked(result, messages) {
 	return { points: items(result.points), tasks: items(result.tasks), questions: items(result.questions), included, shortened };
 }
 
-async function askAi({ orgId, userId, messages, recorded, timeZone, work }) {
+async function askAi({ orgId, userId, messages, memberNames, recorded, timeZone, work }) {
 	const finish = await startAiQuestion({ orgId, userId });
 	try {
 		if (!(await work.isCurrent())) throw new AiOffError();
@@ -60,6 +60,7 @@ async function askAi({ orgId, userId, messages, recorded, timeZone, work }) {
 			body: JSON.stringify({
 				timeZone,
 				options: { model: AI_CONFIG.model },
+				memberNames,
 				messages: messages.map((message) => ({
 					messageId: String(message._id),
 					senderName: message.sender?.name || message.sender?.username || 'User',
@@ -136,11 +137,11 @@ function withSources({ points, tasks, questions }, messages, recorded) {
 }
 
 // messages: the newest of the period, oldest first. total: how many the period has. Throws when there is no summary to show.
-export async function summarize({ orgId, groupId, userId, timeZone = 'UTC', messages, recorded, total }) {
+export async function summarize({ orgId, groupId, userId, timeZone = 'UTC', messages, memberNames, recorded, total }) {
 	const work = await startAiWork(orgId);
 	if (!work) throw new AiOffError();
 	const key = [orgId, groupId, userId, messages[0]._id, messages.at(-1)._id, total, timeZone, work.run].join(':');
-	const found = await once(key, () => askAi({ orgId, userId, messages, recorded, timeZone, work }));
+	const found = await once(key, () => askAi({ orgId, userId, messages, memberNames, recorded, timeZone, work }));
 	if (!(await work.isCurrent())) throw new AiOffError(); // turned off meanwhile: not shown
 	return { ...withSources(found, messages, recorded), messagesRead: found.included, messagesNotRead: total - found.included, messagesShortened: found.shortened };
 }

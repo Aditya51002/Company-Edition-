@@ -132,6 +132,13 @@ export function createMessageService({ indexer, logger = defaultLogger } = {}) {
 		return items.reverse();
 	}
 
+	// How the AI service knows a member's name typed inside somebody else's message.
+	async function memberNames(orgId, groupId) {
+		const members = await GroupMember.find({ orgId, group: groupId, banned: false }).select('user').lean();
+		const users = await User.find({ orgId, _id: { $in: members.map((member) => member.user) } }).select('name username').lean();
+		return users.map((user) => user.name || user.username);
+	}
+
 	// Messages that did not record a role when sent get the sender's role of today.
 	async function addCurrentRoles(orgId, groupId, items) {
 		const unknown = items.filter((item) => item.sender && !item.senderRole);
@@ -214,7 +221,7 @@ export function createMessageService({ indexer, logger = defaultLogger } = {}) {
 		return message;
 	}
 
-	return { addCurrentRoles, createSystemMessage, createUserMessage, findAskedQuestion, findSources, getMessageContext, getRecentConversation, listMessages, markMessageRead, requireMembership };
+	return { addCurrentRoles, createSystemMessage, createUserMessage, findAskedQuestion, findSources, getMessageContext, getRecentConversation, listMessages, markMessageRead, memberNames, requireMembership };
 }
 
 const messageService = createMessageService({ indexer: messageIndexer });

@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field, field_validator
 from app.catch_up import CatchUpFailed, catch_up
 from app.config import settings
 from app.errors import public_message, redact
-from app.graph import rag_graph, stream_rag_ask
+from app.graph import name_keys, rag_graph, stream_rag_ask
 from app.message_index import index_messages
 from app.rag_store import FileRejected, IngestBusy, get_embeddings, ingest_document
 from app.qdrant_store import (
@@ -113,6 +113,7 @@ class AskRequest(BaseModel):
     groupName: str = ""
     workspacePrompt: str = ""
     recentMessages: list[dict[str, Any]] = Field(default_factory=list)
+    memberNames: list[str] = Field(default_factory=list)
     decisions: list[DecisionItem] = Field(default_factory=list, max_length=500)
     decisionTotals: DecisionTotals = Field(default_factory=DecisionTotals)
     timeZone: str = Field(default="UTC", max_length=64)
@@ -169,6 +170,7 @@ class CatchUpMessage(BaseModel):
 
 class CatchUpRequest(BaseModel):
     messages: list[CatchUpMessage] = Field(min_length=1, max_length=1000)  # oldest first
+    memberNames: list[str] = Field(default_factory=list)
     timeZone: str = Field(default="UTC", max_length=64)
     options: AskOptions = Field(default_factory=AskOptions)
 
@@ -240,6 +242,7 @@ async def ask(req: AskRequest, _auth: None = Depends(require_backend_token)):
         "group_name": req.groupName,
         "workspace_prompt": req.workspacePrompt,
         "recent_messages": req.recentMessages,
+        "member_names": name_keys(req.memberNames),
         "decisions": [decision.model_dump() for decision in req.decisions],
         "decision_totals": req.decisionTotals.model_dump(),
         "time_zone": req.timeZone,
@@ -288,7 +291,7 @@ async def ask(req: AskRequest, _auth: None = Depends(require_backend_token)):
 @app.post("/catch-up")
 async def read_catch_up(req: CatchUpRequest, _auth: None = Depends(require_backend_token)):
     try:
-        return await catch_up([message.model_dump() for message in req.messages], req.timeZone, req.options.model or settings.groq_model)
+        return await catch_up([message.model_dump() for message in req.messages], req.timeZone, req.options.model or settings.groq_model, name_keys(req.memberNames))
     except CatchUpFailed as exc:
         raise HTTPException(status_code=503, detail={"code": "BUSY" if exc.busy else "FAILED"}) from exc
 

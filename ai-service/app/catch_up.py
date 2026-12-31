@@ -11,7 +11,7 @@ from langchain_groq import ChatGroq
 from pydantic import BaseModel
 
 from app.config import settings
-from app.graph import _encoder, _format_history, _usage, _zone, count_tokens
+from app.graph import _encoder, _format_history, _usage, _zone, count_tokens, hide_typed_names
 
 logger = logging.getLogger("collix")
 
@@ -117,9 +117,10 @@ async def _read_part(part: list[dict[str, Any]], first: int, zone: Any, model: s
     return result["parsed"], _usage(result["raw"])
 
 
-async def catch_up(messages: list[dict[str, Any]], time_zone: str, model: str) -> dict[str, Any]:
+async def catch_up(messages: list[dict[str, Any]], time_zone: str, model: str, members: frozenset[str] = frozenset()) -> dict[str, Any]:
     """messages: oldest first. A source the model made up is dropped, and so is what rests on nothing else."""
     zone = _zone(time_zone)
+    messages = [{**message, "message": hide_typed_names(message["message"], message["senderName"], members)} for message in messages]
     parts, shortened = await asyncio.to_thread(_split, messages, zone)
     firsts = [1 + sum(map(len, parts[:i])) for i in range(len(parts))]
     try:
