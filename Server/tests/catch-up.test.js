@@ -111,6 +111,7 @@ test('decisions made, replaced and withdrawn in the period come from the records
 		['replaced', 'We use MySQL', 'We use PostgreSQL', 'Asha', 'Meera'],
 		['made', 'We launch in March', undefined, 'Asha', 'Meera'],
 	]);
+	assert.deepEqual([data.decisions[1].source.senderName, data.decisions[1].source.snippet], ['Meera', 'MySQL it is'], 'the original words');
 	assert.deepEqual([data.decisions[1].id, data.decisions[2].id, data.decisionsNotShown], [next.id, made.id, 0]);
 	const all = ok(await catchUp(team.ravi, group, { period: 'all' })).decisions.map(({ id }) => id);
 	assert.deepEqual([all.includes(kept.id), all.includes(old.id)], [true, false], 'a replaced one is named by the one that replaced it');

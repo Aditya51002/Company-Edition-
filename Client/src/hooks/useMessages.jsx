@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import messagesApi from '../api/messages.api.js';
 
-export function useMessages(groupId) {
+// isReady: false holds the first load back.
+export function useMessages(groupId, isReady = true) {
   const [messages, setMessages] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -36,8 +37,8 @@ export function useMessages(groupId) {
   }, [groupId]);
 
   useEffect(() => {
-    fetchInitialMessages();
-  }, [fetchInitialMessages]);
+    if (isReady) fetchInitialMessages();
+  }, [fetchInitialMessages, isReady]);
 
   const loadMore = useCallback(async () => {
     if (!groupId || !hasNextPage || loadingMore || loading) return;

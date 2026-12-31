@@ -111,22 +111,25 @@ function withSources({ points, tasks, questions }, messages, recorded) {
 	// One that only repeats a recorded decision is left out: the records tell it better.
 	const shownPoints = points.filter((item) => !cited(item).every(isRecorded)).map(worded).filter(isNew);
 	const inPoints = new Set(shownPoints.flatMap(({ sources }) => sources.map(({ messageId }) => messageId)));
+	const shownTasks = tasks.filter((item) => cited(item).length).flatMap((item) => {
+		const [message] = cited(item);
+		const source = toMessageSource(message);
+		const named = typeof item.person === 'string' ? item.person.trim() : '';
+		const writer = source.senderName.toLowerCase();
+		const isWriter = named.toLowerCase() === writer || (item.kind === 'offered' && named.toLowerCase() === writer.split(' ')[0]);
+		// Only the writer can offer to do something. A name that the message does not contain is not shown.
+		const offered = item.kind === 'offered' && (!named || isWriter);
+		const isNamed = named && !isWriter && textOf(message).toLowerCase().includes(named.toLowerCase());
+		const person = offered ? source.senderName : isNamed ? named : null;
+		// Nobody is named and a point says it already. For an offer the name is always the writer's, so only the message can tell.
+		if ((offered || !person) && inPoints.has(source.messageId) && isRemark(offered ? 'offered' : 'asked', textOf(message))) return [];
+		return { ...worded(item), kind: offered ? 'offered' : 'asked', person, writtenBy: source.senderName, sources: [source] };
+	});
+	const inTasks = new Set(shownTasks.map(({ sources }) => sources[0].messageId));
 	return {
-		points: shownPoints,
-		tasks: tasks.filter((item) => cited(item).length).flatMap((item) => {
-			const [message] = cited(item);
-			const source = toMessageSource(message);
-			const named = typeof item.person === 'string' ? item.person.trim() : '';
-			const writer = source.senderName.toLowerCase();
-			const isWriter = named.toLowerCase() === writer || (item.kind === 'offered' && named.toLowerCase() === writer.split(' ')[0]);
-			// Only the writer can offer to do something. A name that the message does not contain is not shown.
-			const offered = item.kind === 'offered' && (!named || isWriter);
-			const isNamed = named && !isWriter && textOf(message).toLowerCase().includes(named.toLowerCase());
-			const person = offered ? source.senderName : isNamed ? named : null;
-			// Nobody is named and a point says it already. For an offer the name is always the writer's, so only the message can tell.
-			if ((offered || !person) && inPoints.has(source.messageId) && isRemark(offered ? 'offered' : 'asked', textOf(message))) return [];
-			return { ...worded(item), kind: offered ? 'offered' : 'asked', person, writtenBy: source.senderName, sources: [source] };
-		}),
+		// One that only repeats a task is left out. What is not confirmed is always shown.
+		points: shownPoints.filter(({ unconfirmed, sources }) => unconfirmed || !sources.every(({ messageId }) => inTasks.has(messageId))),
+		tasks: shownTasks,
 		questions: questions.filter((item) => cited(item).length).map(worded),
 	};
 }

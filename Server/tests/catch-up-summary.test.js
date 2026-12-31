@@ -72,7 +72,7 @@ test('the messages go to the AI in order with their real senders, and the answer
 	const early = await say(team.meera, group, 'before');
 	const [ask, offer, open] = [await say(team.meera, group, 'Ravi should call the bank'), await say(team.ravi, group, 'I will book the room'), await say(pal, group, 'Who has the key?')];
 	answer = () => found({
-		points: [{ text: ' The room\n is booked. ', messageIds: [offer, offer] }],
+		points: [{ text: ' The room\n is booked. ', messageIds: [offer, open] }], // both are tasks below
 		tasks: [
 			{ text: 'Call the bank', kind: 'offered', person: 'Ravi', messageIds: [ask] }, // the AI is wrong: Meera wrote it
 			{ text: 'Book the room', kind: 'offered', person: 'Ravi', messageIds: [offer] },
@@ -85,9 +85,20 @@ test('the messages go to the AI in order with their real senders, and the answer
 	assert.deepEqual([sent.length, sent[0].timeZone, sent[0].messages.map((m) => [m.messageId, m.senderName, m.senderRole, m.message, m.recorded])], [1, 'Asia/Kolkata', [
 		[ask, 'Meera', 'member', 'Ravi should call the bank', false], [offer, 'Ravi', 'member', 'I will book the room', false], [open, 'Kiran', 'member', 'Who has the key?', false],
 	]]);
-	assert.deepEqual(result.points.map((p) => [p.text, p.unconfirmed, p.sources.map((s) => [s.messageId, s.senderName, s.snippet])]), [['The room is booked.', false, [[offer, 'Ravi', 'I will book the room']]]]);
+	assert.deepEqual(result.points, []);
 	assert.deepEqual(result.tasks.map((t) => [t.text, t.kind, t.person, t.writtenBy]), [
 		['Call the bank', 'asked', 'Ravi', 'Meera'], ['Book the room', 'offered', 'Ravi', 'Ravi'], ['Find the key', 'asked', null, 'Meera'], ['Bring the key', 'asked', null, 'Kiran'],
+	]);
+	// The next answer: a point that only repeats a task is left out, one about another message, or not confirmed, stays.
+	const claim = await say(team.meera, group, 'We decided to paint the room');
+	const repeat = { kind: 'asked', person: '' };
+	answer = () => found({
+		points: [{ text: 'Somebody calls the bank', messageIds: [ask] }, { text: ' The room\n is booked. ', messageIds: [offer, offer] }, { text: 'Painting', messageIds: [claim] }],
+		tasks: [{ ...repeat, text: 'Call the bank', messageIds: [ask] }, { ...repeat, text: 'Paint', messageIds: [claim] }],
+	});
+	assert.deepEqual((await summary(pal, group, { after: early })).points.map((p) => [p.text, p.unconfirmed, p.sources.map((s) => [s.messageId, s.senderName, s.snippet])]), [
+		['The room is booked.', false, [[offer, 'Ravi', 'I will book the room']]],
+		['Meera wrote: "We decided to paint the room"', true, [[claim, 'Meera', 'We decided to paint the room']]],
 	]);
 	assert.deepEqual([result.status, result.questions[0].sources[0].senderName, result.messagesRead, result.messagesNotRead], ['ready', 'Kiran', 3, 0]);
 });
