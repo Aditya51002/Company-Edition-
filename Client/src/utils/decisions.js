@@ -21,6 +21,11 @@ export function decisionFinder(decisions) {
   return (message) => activeMessages.has(message.id) || Boolean(message.meta?.decisionId && !ended.has(message.meta.decisionId));
 }
 
+// Is this message offered as a decision? changes holds the live news by message id, which is newer than what the message was loaded with.
+export function offerFinder(isDecision, changes) {
+  return (message) => Boolean(changes[message.id] ?? message.meta?.decisionOffer) && !isDecision(message);
+}
+
 // Never "decided by": the author wrote the message, someone else may have made it a decision.
 export function confirmedLine({ confirmedBy, decidedBy }) {
   return `Confirmed by ${confirmedBy?.name || 'an unknown person'}, from a message by ${decidedBy?.name || 'an unknown person'}`;

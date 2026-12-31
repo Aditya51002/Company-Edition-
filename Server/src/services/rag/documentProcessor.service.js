@@ -11,7 +11,7 @@ import defaultLogger, { assertLogger } from '../../utils/logger.js';
 import { toPublicError } from '../../utils/publicError.js';
 import eventBus from '../eventBus.service.js';
 import { companiesWithAiOff, startAiWork } from '../aiSwitch.service.js';
-import { getIO } from '../../socket/index.js';
+import { getIO } from '../../socket/io.js';
 import { SOCKET_EVENTS } from '../../utils/socket.utils.js';
 
 const AI_SERVICE_URL = (process.env.AI_SERVICE_URL || 'http://localhost:8000').replace(/\/+$/, '');

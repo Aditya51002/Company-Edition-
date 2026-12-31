@@ -10,6 +10,7 @@ export const decisionsApi = {
     const { status, data } = await axiosClient.post(base(groupId), body);
     return { decision: data.data.decision, isNew: status === 201 };
   },
+  dismissOffer: (groupId, messageId) => axiosClient.delete(`/groups/${groupId}/messages/${messageId}/decision-offer`),
   replace: async (groupId, decisionId, body) => (await axiosClient.post(`${base(groupId)}/${decisionId}/replace`, body)).data.data,
   withdraw: async (groupId, decisionId, reason) => (await axiosClient.post(`${base(groupId)}/${decisionId}/withdraw`, { reason })).data.data.decision,
 };

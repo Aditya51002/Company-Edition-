@@ -369,6 +369,8 @@ function GroupChat({ groupId, detailsCollapsed, setDetailsCollapsed }) {
               activeGroupKey={groupId}
               isDecision={decisions.isDecision}
               onMarkDecision={canManage ? setMarkedMessage : null}
+              isOffered={decisions.isOffered}
+              onDismissOffer={decisions.dismissOffer}
             />
 
             {typingUsers.length > 0 && (

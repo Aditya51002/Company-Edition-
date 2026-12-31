@@ -27,6 +27,8 @@ export const SOCKET_EVENTS = Object.freeze({
 
 	// { groupId, decisions }: every record that changed, the newest first
 	DECISION_CHANGED: 'decision:changed',
+	// { groupId, messageId, offered }: only to the owners and admins of the group
+	DECISION_OFFER: 'decision:offer',
 
 	// Document Lifecycle Events
 	DOCUMENT_CREATED: 'document:created',

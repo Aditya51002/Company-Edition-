@@ -2,8 +2,11 @@ import Decision from '../models/Decision.js';
 import GroupMember from '../models/GroupMember.js';
 import Message from '../models/Message.js';
 import { DEFAULT_PAGE, DEFAULT_PAGE_SIZE } from '../constants/pagination.js';
-import { SYSTEM_MESSAGE_TYPE_VALUES } from '../constants/messageTypes.js';
+import { canBeDecision, SYSTEM_MESSAGE_TYPE_VALUES } from '../constants/messageTypes.js';
 import { AuthorizationError, NotFoundError, ValidationError } from '../utils/AppError.js';
+import { GROUP_PERMISSIONS } from '../constants/permissions.js';
+import { announceDecisionOffer } from '../socket/realtime.js';
+import { soundsLikeDecision } from '../utils/decisionWording.js';
 import defaultLogger, { assertLogger } from '../utils/logger.js';
 import { validateMessageInput, validatePagination } from '../validators/message.validator.js';
 import eventBus from './eventBus.service.js';
@@ -11,6 +14,8 @@ import messageIndexer from './messageIndexer.service.js';
 import { requireOrgGroup } from './orgScope.service.js';
 import User from '../models/User.js';
 import { fromParent } from '../models/plugins/requireOrgFilter.js';
+
+const mayConfirm = (role) => GROUP_PERMISSIONS.MANAGE_GROUP.includes(role);
 
 export function createMessageService({ indexer, logger = defaultLogger } = {}) {
 	assertLogger(logger);
@@ -32,12 +37,12 @@ export function createMessageService({ indexer, logger = defaultLogger } = {}) {
 		return active.map((user) => ({ user: user._id }));
 	}
 
-	async function persistMessage({ orgId, groupId, senderId = null, message = '', type, attachments = [], replyTo, mentions = [], aiMetadata, clientMessageId, senderRole, askedAi }) {
+	async function persistMessage({ orgId, groupId, senderId = null, message = '', type, attachments = [], replyTo, mentions = [], aiMetadata, clientMessageId, senderRole, askedAi, decisionOffered }) {
 		if (replyTo) {
 			const parent = await Message.exists({ _id: replyTo, orgId, group: groupId, deleted: false });
 			if (!parent) throw new NotFoundError('Reply target message');
 		}
-		const savedMessage = await Message.create({ orgId, group: groupId, sender: senderId, message: message.trim(), type, attachments, replyTo, mentions, aiMetadata, clientMessageId, senderRole, askedAi,
+		const savedMessage = await Message.create({ orgId, group: groupId, sender: senderId, message: message.trim(), type, attachments, replyTo, mentions, aiMetadata, clientMessageId, senderRole, askedAi, decisionOffered,
 			// Only what people tell each other: AI answers would be quoted back to the AI.
 			indexPending: type === 'text' && !askedAi ? true : undefined });
 		if (indexer?.indexMessage) {
@@ -66,6 +71,16 @@ export function createMessageService({ indexer, logger = defaultLogger } = {}) {
 		return { question, answer };
 	}
 
+	// Only a hint for the owners and admins, so a problem here never stops the message.
+	function isOffered({ message, senderRole, ...rest }) {
+		try {
+			return mayConfirm(senderRole) && canBeDecision(rest) && soundsLikeDecision(message);
+		} catch (error) {
+			logger.error('Checking a message for a decision failed', { error });
+			return false;
+		}
+	}
+
 	// Client-facing: always membership-checked, never carries aiMetadata. askedAi is set only by the server.
 	async function createUserMessage({ orgId, groupId, senderId, message = '', type = 'text', attachments = [], replyTo, mentions = [], clientMessageId, askedAi }) {
 		await requireMembership(orgId, groupId, senderId);
@@ -77,13 +92,17 @@ export function createMessageService({ indexer, logger = defaultLogger } = {}) {
 		let savedMessage;
 		// Kept with the message for the search index: the role may change before it is indexed.
 		const senderRole = type === 'text' ? (await GroupMember.findOne({ orgId, group: groupId, user: senderId }).select('role').lean())?.role : undefined;
+		const decisionOffered = isOffered({ message, senderRole, type, askedAi, sender: senderId }) || undefined;
 		try {
-			savedMessage = await persistMessage({ orgId, groupId, senderId, message, type, attachments, replyTo, mentions: await groupMentions(orgId, groupId, mentions), clientMessageId: clientMessageId ?? undefined, senderRole, askedAi });
+			savedMessage = await persistMessage({ orgId, groupId, senderId, message, type, attachments, replyTo, mentions: await groupMentions(orgId, groupId, mentions), clientMessageId: clientMessageId ?? undefined, senderRole, askedAi, decisionOffered });
 		} catch (error) {
 			// The same send arrived twice at once and the unique index let only one in.
 			const first = error.code === 11000 && await findRepeat(id);
 			if (first) return first;
 			throw error;
+		}
+		if (decisionOffered) {
+			void announceDecisionOffer({ orgId, groupId, messageId: savedMessage._id, offered: true }).catch((error) => logger.error('Announcing a decision offer failed', { error, messageId: savedMessage._id.toString() }));
 		}
 		const sender = await User.findOne({ _id: senderId, orgId }).select('name username').lean();
 		const payload = { orgId: orgId.toString(), groupId: groupId.toString(), senderId: senderId.toString(), senderName: sender?.name || sender?.username, messageId: savedMessage._id.toString() };
@@ -138,6 +157,14 @@ export function createMessageService({ indexer, logger = defaultLogger } = {}) {
 		for (const item of items) item.decisionId = ids.get(String(item._id));
 	}
 
+	// Members must not learn that a message is offered, so the mark is passed on only to those who may answer it.
+	async function addOffers(orgId, groupId, requesterId, items) {
+		const offered = items.filter((item) => item.decisionOffered && !item.decisionId && !item.deleted);
+		if (!offered.length) return;
+		const requester = await GroupMember.findOne({ orgId, group: groupId, user: requesterId, banned: false }).select('role').lean();
+		if (mayConfirm(requester?.role)) for (const item of offered) item.showDecisionOffer = true;
+	}
+
 	async function listMessages({ orgId, groupId, requesterId, page = DEFAULT_PAGE, limit = DEFAULT_PAGE_SIZE }) {
 		await requireMembership(orgId, groupId, requesterId);
 		const pagination = validatePagination({ page, limit });
@@ -148,6 +175,7 @@ export function createMessageService({ indexer, logger = defaultLogger } = {}) {
 			Message.countDocuments(filter),
 		]);
 		await addDecisions(orgId, groupId, items);
+		await addOffers(orgId, groupId, requesterId, items);
 		return { items: items.reverse(), ...pagination, total, totalPages: Math.ceil(total / pagination.limit), hasNextPage: pagination.page * pagination.limit < total };
 	}
 

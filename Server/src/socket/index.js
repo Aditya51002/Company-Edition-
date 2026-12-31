@@ -11,12 +11,7 @@ import aiOrchestrator from '../services/rag/aiOrchestrator.service.js';
 import defaultLogger, { assertLogger } from '../utils/logger.js';
 import { SOCKET_EVENTS } from '../utils/socket.utils.js';
 import { registerChatSocketHandlers } from './chat.socket.js';
-
-let ioInstance = null;
-
-export function getIO() {
-	return ioInstance;
-}
+import { setIO } from './io.js';
 
 export function initializeSocketServer(httpServer, {
 	config = createSocketConfig(),
@@ -29,7 +24,7 @@ export function initializeSocketServer(httpServer, {
 } = {}) {
 	assertLogger(logger);
 	const io = new Server(httpServer, config);
-	ioInstance = io;
+	setIO(io);
 	io.use(createSocketAuthMiddleware({ logger }));
 
 	registerConnectionHandlers(io, { groups, messages, presence, ai, rateLimitGuard, logger });

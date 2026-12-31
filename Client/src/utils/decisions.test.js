@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { confirmedLine, decisionFinder, mergeDecisions, statementProblem } from './decisions.js';
+import { confirmedLine, decisionFinder, mergeDecisions, offerFinder, statementProblem } from './decisions.js';
 
 const record = (id, minute, more = {}) => ({ id, messageId: `m-${id}`, status: 'active', changedAt: `2026-12-28T10:${minute}:00.000Z`, ...more });
 const ids = (decisions) => decisions.map(({ id }) => id);
@@ -33,4 +33,13 @@ test('a statement must be 1 to 500 characters, and says how much is too much', (
   assert.equal(statementProblem('  '), 'Write what was decided');
   assert.equal(statementProblem(` ${'x'.repeat(500)} `), null);
   assert.equal(statementProblem('x'.repeat(620)), 'Too long by 120 characters. Please shorten it');
+});
+
+test('an offer follows the latest news, and a decision is never offered', () => {
+  const offered = { id: 'a', meta: { decisionOffer: true } };
+  const plain = { id: 'b', meta: {} };
+  const none = () => false;
+  assert.deepEqual([offered, plain].map(offerFinder(none, {})), [true, false]);
+  assert.deepEqual([offered, plain].map(offerFinder(none, { a: false, b: true })), [false, true]);
+  assert.equal(offerFinder(() => true, { a: true })(offered), false);
 });
