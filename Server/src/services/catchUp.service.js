@@ -3,13 +3,17 @@ import Message from '../models/Message.js';
 import { USER_MESSAGE_TYPE_VALUES } from '../constants/messageTypes.js';
 import { toMessageSource } from '../mappers/message.mapper.js';
 import { fromParent } from '../models/plugins/requireOrgFilter.js';
-import { NotFoundError } from '../utils/AppError.js';
+import { AiOffError, NotFoundError, RateLimitError } from '../utils/AppError.js';
 import { PERIODS } from '../validators/catchUp.validator.js';
-import { listDecisionChanges } from './decision.service.js';
+import { assertAccountActive } from './accountStatus.service.js';
+import { findRecordedMessages, listDecisionChanges } from './decision.service.js';
+import { summarize } from './catchUpSummary.service.js';
+import logger from '../utils/logger.js';
 import messageService from './message.services.js';
 
 const DECISIONS_SHOWN = 100;
 const MENTIONS_SHOWN = 50;
+const MESSAGES_READ = 1000; // the newest; the AI service takes from these what fits its limits
 const NEWEST_FIRST = { createdAt: -1, _id: -1 };
 
 // What people wrote to each other. Questions to the AI and its answers are neither unread messages nor part of a catch-up.
@@ -51,6 +55,25 @@ async function findMentions({ orgId, groupId, userId }, filter) {
 	return { items: items.map(toMessageSource), total };
 }
 
+// The summary, or why there is none. What comes from the records is shown in any case.
+async function readSummary(request, filter, total) {
+	const { orgId, groupId } = request;
+	const messages = (await Message.find(filter).sort(NEWEST_FIRST).limit(MESSAGES_READ).populate(fromParent('sender', 'name username')).lean()).reverse();
+	const [recorded] = await Promise.all([
+		findRecordedMessages({ orgId, groupId, messageIds: messages.map(({ _id }) => _id) }),
+		messageService.addCurrentRoles(orgId, groupId, messages),
+	]);
+	try {
+		return { status: 'ready', ...(await summarize({ ...request, messages, recorded, total })) };
+	} catch (error) {
+		if (error instanceof AiOffError || error instanceof RateLimitError) return { status: 'missing', reason: error.code, message: error.message };
+		const busy = error.code === 'AI_BUSY';
+		// The kind of error only: its text could quote the chat.
+		logger.error('Catch-up summary failed', { groupId, reason: error.name, status: error.status });
+		return { status: 'missing', reason: busy ? 'AI_BUSY' : 'AI_FAILED', message: busy ? 'Collix AI is busy just now. Try again in a minute.' : 'The summary could not be made just now. Try again later.' };
+	}
+}
+
 export async function catchUp(request) {
 	const { orgId, groupId, userId, after = null, period = null } = request;
 	const startedAt = new Date();
@@ -62,6 +85,10 @@ export async function catchUp(request) {
 		filter ? findMentions(request, filter) : { items: [], total: 0 },
 		listDecisionChanges({ orgId, groupId, userId, since, limit: DECISIONS_SHOWN }),
 	]);
+	const summary = fromOthers ? await readSummary(request, filter, total) : { status: 'nothing_new' };
+	// The AI took a while: someone who was removed or deactivated meanwhile gets nothing.
+	await assertAccountActive(orgId, userId);
+	await messageService.requireMembership(orgId, groupId, userId);
 	return {
 		range: { after, period, from: since || null, to: startedAt },
 		messages: { total, fromOthers },
@@ -70,5 +97,6 @@ export async function catchUp(request) {
 		decisionsNotShown: decisions.total - decisions.changes.length,
 		mentions: mentions.items,
 		mentionsNotShown: mentions.total - mentions.items.length,
+		summary,
 	};
 }

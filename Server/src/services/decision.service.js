@@ -97,6 +97,12 @@ export async function listDecisionChanges({ orgId, groupId, userId, since, limit
 	return { changes, total };
 }
 
+// The ids of the messages that are, or once were, a decision. For a caller that has checked the membership.
+export async function findRecordedMessages({ orgId, groupId, messageIds }) {
+	const records = await Decision.find({ orgId, group: groupId, message: { $in: messageIds } }).select('message').lean();
+	return new Set(records.map(({ message }) => String(message)));
+}
+
 // These records as they are now. Ids that name no decision of this group are simply absent.
 export async function findDecisions({ orgId, groupId, ids }) {
 	const valid = ids.filter((id) => /^[a-f0-9]{24}$/i.test(id));

@@ -8,6 +8,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, field_validator
 
+from app.catch_up import CatchUpFailed, catch_up
 from app.config import settings
 from app.errors import public_message, redact
 from app.graph import rag_graph, stream_rag_ask
@@ -157,6 +158,21 @@ class IndexMessagesRequest(BaseModel):
     aiRun: int = 0
 
 
+class CatchUpMessage(BaseModel):
+    messageId: str = Field(min_length=1)
+    senderName: str = ""
+    senderRole: str = ""
+    sentAt: str
+    message: str = Field(min_length=1, max_length=11000)
+    recorded: bool = False  # already a decision in the app's records
+
+
+class CatchUpRequest(BaseModel):
+    messages: list[CatchUpMessage] = Field(min_length=1, max_length=1000)  # oldest first
+    timeZone: str = Field(default="UTC", max_length=64)
+    options: AskOptions = Field(default_factory=AskOptions)
+
+
 @app.get("/health")
 def health():
     return {"status": "ok", "model": settings.groq_model}
@@ -267,6 +283,14 @@ async def ask(req: AskRequest, _auth: None = Depends(require_backend_token)):
         "retryAttempts": result.get("retry_attempts", 0),
         "usage": result.get("usage", {}),
     }
+
+
+@app.post("/catch-up")
+async def read_catch_up(req: CatchUpRequest, _auth: None = Depends(require_backend_token)):
+    try:
+        return await catch_up([message.model_dump() for message in req.messages], req.timeZone, req.options.model or settings.groq_model)
+    except CatchUpFailed as exc:
+        raise HTTPException(status_code=503, detail={"code": "BUSY" if exc.busy else "FAILED"}) from exc
 
 
 @app.post("/workspace-prompt")
