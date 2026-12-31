@@ -287,6 +287,11 @@ function GroupChat({ groupId, detailsCollapsed, setDetailsCollapsed }) {
     fetchGroupDetails();
   }, [fetchGroupDetails]);
 
+  // Someone may have joined since the page was opened.
+  const refreshMembers = useCallback(() => {
+    groupsApi.getById(groupId).then((data) => setMembers(data.members || []), () => {}); // the list from before still works
+  }, [groupId]);
+
   const gridColsClass = detailsCollapsed
     ? 'xl:grid-cols-[64px_minmax(0,1fr)_minmax(260px,18%)]'
     : 'xl:grid-cols-[minmax(260px,18%)_minmax(0,1fr)_minmax(260px,18%)]';
@@ -394,6 +399,8 @@ function GroupChat({ groupId, detailsCollapsed, setDetailsCollapsed }) {
                 onOpenDocuments={() => setIsDocumentsModalOpen(true)}
                 onAskAi={handleAskAi}
                 activeGroupId={groupId}
+                members={members}
+                onMentionStart={refreshMembers}
               />
             </div>
           </section>

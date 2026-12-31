@@ -112,6 +112,8 @@ for (const [name, send] of Object.entries(transports)) {
 		const banned = await addUser(A, `banned-${name}`);
 		await request(app).post(`/api/v1/groups/${A.groupId}/members`).set(auth(A.token)).send({ userId: banned });
 		await GroupMember.updateOne({ orgId: A.orgId, group: A.groupId, user: banned }, { banned: true });
+		const listed = (await request(app).get(`/api/v1/groups/${A.groupId}`).set(auth(A.token))).body.data.members.map(({ user }) => [user.id, user.active]);
+		assert.deepEqual(listed.filter(([id]) => [A.memberId, gone, banned].includes(id)), [[A.memberId, true], [gone, false]], 'what the chat box offers');
 		const ids = [A.memberId, A.outsiderId, B.ownerId, gone, banned, '0123456789abcdef01234567', A.memberId];
 		const result = await send({ message: 'hello', mentions: ids.map((user) => ({ user })) });
 		assert.ok(result.ok);
