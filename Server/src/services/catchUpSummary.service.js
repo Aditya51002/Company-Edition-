@@ -85,7 +85,8 @@ const textOf = (message) => message.message || `(sent ${(message.attachments || 
 const talksOfDecision = (text) => /\b(?:decid(?:ed|es)|decisions?|agreed|approved|confirmed)\b/i.test(text) || soundsLikeDecision(text);
 
 // Is this only a remark, although the AI calls it a task? Only when it is plain: the message offers nothing and asks for nothing,
-// and is a statement. In doubt it stays a task. In other languages everything stays.
+// and is a statement. In doubt it stays a task.
+// shortcut: English words only, so in other languages every remark stays a task; add words when groups write in them.
 const WORK_WORDS = /\b(?:i|i'?ll|i'?m|me|my|we|we'?ll|us|our|will|on it|let'?s?|please|can|could|should|would|must|need(?:s|ed)?|ha(?:ve|s) to|remember|don'?t|some(?:one|body)|any(?:one|body)|every(?:one|body)|all|team|who)\b|\?/i;
 const isRemark = (kind, text) => !WORK_WORDS.test(text.replace(/’/g, "'"))
 	&& (kind === 'offered' ? /\b(?:the|is|are|was|were|has|have)\b/i : /^\W*(?:the|an?|this|that|it|there|these|those)\b/i).test(text);
