@@ -84,6 +84,12 @@ const textOf = (message) => message.message || `(sent ${(message.attachments || 
 // shortcut: English words only, add others when groups decide in other languages.
 const talksOfDecision = (text) => /\b(?:decid(?:ed|es)|decisions?|agreed|approved|confirmed)\b/i.test(text) || soundsLikeDecision(text);
 
+// Is this only a remark, although the AI calls it a task? Only when it is plain: the message offers nothing and asks for nothing,
+// and is a statement. In doubt it stays a task. In other languages everything stays.
+const WORK_WORDS = /\b(?:i|i'?ll|i'?m|me|my|we|we'?ll|us|our|will|on it|let'?s?|please|can|could|should|would|must|need(?:s|ed)?|ha(?:ve|s) to|remember|don'?t|some(?:one|body)|any(?:one|body)|every(?:one|body)|all|team|who)\b|\?/i;
+const isRemark = (kind, text) => !WORK_WORDS.test(text.replace(/’/g, "'"))
+	&& (kind === 'offered' ? /\b(?:the|is|are|was|were|has|have)\b/i : /^\W*(?:the|an?|this|that|it|there|these|those)\b/i).test(text);
+
 // messages are all of this group and period, so an id that is not among them is dropped, and so is an item without any other.
 // Who wrote what is taken from the stored messages, and the app says what is not confirmed, whatever the AI wrote.
 function withSources({ points, tasks, questions }, messages, recorded) {
@@ -102,10 +108,12 @@ function withSources({ points, tasks, questions }, messages, recorded) {
 	};
 	const seen = new Set();
 	const isNew = ({ text }) => !seen.has(text) && seen.add(text); // two points may end up as the same quote
+	// One that only repeats a recorded decision is left out: the records tell it better.
+	const shownPoints = points.filter((item) => !cited(item).every(isRecorded)).map(worded).filter(isNew);
+	const inPoints = new Set(shownPoints.flatMap(({ sources }) => sources.map(({ messageId }) => messageId)));
 	return {
-		// One that only repeats a recorded decision is left out: the records tell it better.
-		points: points.filter((item) => !cited(item).every(isRecorded)).map(worded).filter(isNew),
-		tasks: tasks.filter((item) => cited(item).length).map((item) => {
+		points: shownPoints,
+		tasks: tasks.filter((item) => cited(item).length).flatMap((item) => {
 			const [message] = cited(item);
 			const source = toMessageSource(message);
 			const named = typeof item.person === 'string' ? item.person.trim() : '';
@@ -115,6 +123,8 @@ function withSources({ points, tasks, questions }, messages, recorded) {
 			const offered = item.kind === 'offered' && (!named || isWriter);
 			const isNamed = named && !isWriter && textOf(message).toLowerCase().includes(named.toLowerCase());
 			const person = offered ? source.senderName : isNamed ? named : null;
+			// Nobody is named and a point says it already. For an offer the name is always the writer's, so only the message can tell.
+			if ((offered || !person) && inPoints.has(source.messageId) && isRemark(offered ? 'offered' : 'asked', textOf(message))) return [];
 			return { ...worded(item), kind: offered ? 'offered' : 'asked', person, writtenBy: source.senderName, sources: [source] };
 		}),
 		questions: questions.filter((item) => cited(item).length).map(worded),

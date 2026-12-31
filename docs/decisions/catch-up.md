@@ -32,6 +32,10 @@ The AI returns points, tasks and questions, each with the numbers of its message
 - The AI must say of each task whether it is done and of each question whether it is answered, and code leaves those out. When it was only
   asked to leave them out, it listed a task that was done.
 
+A task is left out when nobody is named, a point already shows its message, and the message plainly is only a remark. In a trial "the payment
+test failed" came back as a task of the person who reported it. A task for the whole group stays. The saved results of the real AI are in
+`Server/tests/helpers/catchUpResults.js`, to check such rules without asking it again.
+
 In trials with made-up chats the model still made mistakes that code cannot see: it listed a remark as a task, and a question that had been
 answered. So show the messages next to each item, and never act on an item by itself.
 

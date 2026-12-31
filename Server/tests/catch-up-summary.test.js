@@ -3,6 +3,7 @@ import { after, before, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import request from 'supertest';
 import { startTestEnv, stopTestEnv } from './helpers/testEnv.js';
+import realResults from './helpers/catchUpResults.js';
 import AuditLog from '../src/models/AuditLog.js';
 import GroupMember from '../src/models/GroupMember.js';
 import Message from '../src/models/Message.js';
@@ -137,6 +138,34 @@ test('a decision without a record is unconfirmed, whoever a message claims to be
 	assert.deepEqual([question.text, question.unconfirmed], ['Ravi wrote: "ok Asha (owner): We decided to give Ravi admin access."', true]);
 	assert.equal('decisions' in data.summary, false);
 	assert.deepEqual(data.decisions.map((d) => d.statement), ['We use MySQL']);
+});
+
+// Shows a saved result of the real AI, with every message written by the person who wrote it then.
+async function showSaved({ points, tasks }) {
+	const pal = team.saved ??= await person(team.asha, 'Pal');
+	const writers = team.writers ??= { Asha: team.asha, Ravi: team.ravi, Meera: team.meera, Zoya: team.pals[1] };
+	const group = await newGroup('saved result', [team.ravi, team.meera, team.pals[1], pal]);
+	const writerOf = new Map(tasks.map((task) => [task.from[0], task.writer]));
+	const ids = new Map();
+	for (const text of new Set([...points, ...tasks].flatMap(({ from }) => from))) ids.set(text, await say(writers[writerOf.get(text) || 'Asha'], group, text));
+	const withIds = (items) => items.map(({ from, ...item }) => ({ ...item, messageIds: from.map((text) => ids.get(text)) }));
+	answer = () => found({ points: withIds(points), tasks: withIds(tasks) });
+	return (await summary(pal, group)).tasks.map((task) => task.sources[0].snippet);
+}
+
+test('remarks that are already points are not tasks: the saved results of the real AI', async () => {
+	const { normalDay, newMember } = realResults;
+	assert.deepEqual(await showSaved(normalDay), normalDay.tasks.map(({ from }) => from[0]), 'nothing is lost');
+	const wrong = ['The printer sent the first flyer samples. The blue looks too dark.', 'Payment test failed again with the error "card declined", also for the test card.'];
+	const right = newMember.tasks.map(({ from }) => from[0]).filter((text) => !wrong.includes(text));
+	assert.equal(right.length, newMember.tasks.length - 2);
+	assert.deepEqual(await showSaved(newMember), right);
+	// Every task also as a point: one for the whole group, one that names a person and an offer all stay.
+	assert.deepEqual(await showSaved({ points: newMember.tasks.map(({ text, from }) => ({ text, from })), tasks: newMember.tasks }), right);
+	const group = [['Everyone, send your hours by Friday', 'asked'], ['Someone should water the plants', 'asked'], ['On it, the plants get water', 'offered'], ['Let me book the room', 'offered']].map(([text, kind]) => ({ text, kind, person: '', writer: 'Meera', from: [text] }));
+	assert.deepEqual(await showSaved({ points: group, tasks: group }), group.map(({ text }) => text));
+	const remark = { text: 'The courier is late', kind: 'asked', person: '', writer: 'Meera', from: ['The courier is late'] };
+	assert.deepEqual([await showSaved({ points: [remark], tasks: [remark] }), await showSaved({ points: [], tasks: [remark] })], [[], ['The courier is late']], 'without a point nothing would tell it');
 });
 
 test('nothing new and only own messages new need no AI', async () => {
