@@ -1,15 +1,25 @@
 import { SendHorizontal } from 'lucide-react';
-import { useLayoutEffect, useRef, useState, useEffect, useCallback } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, useEffect, useCallback } from 'react';
 import toast from 'react-hot-toast';
+import useAuth from '../../hooks/useAuth.jsx';
 import useSocket from '../../hooks/useSocket.jsx';
 import { pendingSend, routeMessage, sendProblem } from '../../utils/composer.js';
+import { activeMentions, addMention, mentionAt, moveMentions, suggestions } from '../../utils/mentions.js';
+import MentionList from '../chat/MentionList.jsx';
 
 const NOT_CONNECTED = 'Not connected, try again';
 const SEND_TIMEOUT_MS = 10000;
 
-function AskAIBox({ onUploadDocuments, onAddDocuments, onOpenDocuments, onAskAi, activeGroupId }) {
+function AskAIBox({ onUploadDocuments, onAddDocuments, onOpenDocuments, onAskAi, activeGroupId, members = [], onMentionStart }) {
+  const { user: currentUser } = useAuth();
   const { socket, isConnected } = useSocket();
-  const [question, setQuestion] = useState('');
+  // The text and the people chosen in it change together.
+  const [{ text: question, mentions }, setDraft] = useState({ text: '', mentions: [] });
+  const [caret, setCaret] = useState(0);
+  const [selected, setSelected] = useState(0);
+  const [closedAt, setClosedAt] = useState(null); // the @ whose list was closed with Escape
+  const [hasFocus, setHasFocus] = useState(false);
+  const nextCaretRef = useRef(null);
   const [attachedFiles, setAttachedFiles] = useState([]);
   const [uploadProgressMap, setUploadProgressMap] = useState({});
   const [sending, setSending] = useState(false);
@@ -42,9 +52,66 @@ function AskAIBox({ onUploadDocuments, onAddDocuments, onOpenDocuments, onAskAi,
     }
   }, [socket, isConnected, activeGroupId]);
 
+  const write = (text, nextCaret, nextMentions) => {
+    setDraft((draft) => ({ text, mentions: nextMentions || moveMentions(draft.mentions, draft.text, text, nextCaret) }));
+    setCaret(nextCaret);
+  };
+
+  const chosen = activeMentions(mentions, question);
+  // A person called "Ai", chosen from the list, is still a person.
+  const asksAi = routeMessage(question).to === 'ai' && !chosen.some(({ start }) => !question.slice(0, start).trim());
+
+  const typed = hasFocus && !sending ? mentionAt(question, caret, mentions) : null;
+  const typedStart = typed?.start ?? null;
+  const typedQuery = typed?.query;
+  const options = useMemo(() => {
+    // A question to the AI is not sent to people, so nobody is offered in it.
+    if (typedStart === null || typedStart === closedAt || asksAi) return [];
+    const people = members.filter(({ user }) => user?.active && user.id !== currentUser?.id).map(({ user }) => ({ id: user.id, name: user.name || user.username, loginId: user.loginId }));
+    return suggestions(typedQuery, people, !question.slice(0, typedStart).trim());
+  }, [typedStart, typedQuery, closedAt, asksAi, question, members, currentUser?.id]);
+  const isListOpen = options.length > 0;
+  const current = Math.min(selected, options.length - 1);
+
+  useEffect(() => setSelected(0), [typedStart, typedQuery]);
+  useEffect(() => {
+    setClosedAt(null);
+    if (typedStart !== null) onMentionStart?.();
+  }, [typedStart, onMentionStart]);
+
+  const choose = (option) => {
+    if (option.isAi) {
+      // Only at the start does it ask the AI, so it goes there.
+      const rest = question.slice(0, typedStart) + question.slice(caret);
+      const text = `@AI ${rest.trimStart()}`;
+      write(text, text.length, []);
+      nextCaretRef.current = text.length;
+    } else {
+      const next = addMention({ text: question, mentions, start: typedStart, caret, person: option });
+      write(next.text, next.caret, next.mentions);
+      nextCaretRef.current = next.caret;
+    }
+    textareaRef.current?.focus();
+  };
+
+  const handleKeyDown = (event) => {
+    if (event.nativeEvent.isComposing) return; // Enter ends a word in some languages
+    if (isListOpen) {
+      const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+      if (step) setSelected((current + step + options.length) % options.length);
+      else if (event.key === 'Escape') setClosedAt(typedStart);
+      else if ((event.key === 'Enter' && !event.shiftKey) || (event.key === 'Tab' && !event.shiftKey)) choose(options[current]);
+      else return;
+      event.preventDefault();
+    } else if (event.key === 'Enter' && !event.shiftKey) {
+      event.preventDefault();
+      handleSend();
+    }
+  };
+
   const handleInputChange = (event) => {
     const val = event.target.value;
-    setQuestion(val);
+    write(val, event.target.selectionStart);
 
     const trimmed = val.trim();
     if (!trimmed) {
@@ -66,7 +133,7 @@ function AskAIBox({ onUploadDocuments, onAddDocuments, onOpenDocuments, onAskAi,
   };
 
   const addAiMention = () => {
-    setQuestion((current) => (routeMessage(current).to === 'ai' ? current : `@AI ${current}`.trim()));
+    if (!asksAi) write(`@AI ${question}`.trim(), `@AI ${question}`.trim().length, []);
     setPlusOpen(false);
     textareaRef.current?.focus();
   };
@@ -91,6 +158,13 @@ function AskAIBox({ onUploadDocuments, onAddDocuments, onOpenDocuments, onAskAi,
     textarea.style.height = `${nextHeight}px`;
     textarea.style.overflowY = textarea.scrollHeight > MAX_TEXTAREA ? 'auto' : 'hidden';
   }, [question, attachedFiles.length]);
+
+  // After a choice the cursor goes behind the name.
+  useLayoutEffect(() => {
+    if (nextCaretRef.current === null) return;
+    textareaRef.current?.setSelectionRange(nextCaretRef.current, nextCaretRef.current);
+    nextCaretRef.current = null;
+  }, [question]);
 
   const handleAttachPdf = (event) => {
     uploadFiles(event.target.files);
@@ -125,8 +199,8 @@ function AskAIBox({ onUploadDocuments, onAddDocuments, onOpenDocuments, onAskAi,
       return;
     }
 
-    const route = routeMessage(trimmedQuestion);
-    if (route.to === 'ai') {
+    if (asksAi) {
+      const route = routeMessage(trimmedQuestion);
       if (!route.text) {
         toast.error('Please type a question after @AI.');
         return;
@@ -140,7 +214,7 @@ function AskAIBox({ onUploadDocuments, onAddDocuments, onOpenDocuments, onAskAi,
         setSending(false);
         if (answered) {
           pendingAiRef.current = null;
-          setQuestion('');
+          write('', 0, []);
         }
       });
       return;
@@ -148,17 +222,19 @@ function AskAIBox({ onUploadDocuments, onAddDocuments, onOpenDocuments, onAskAi,
 
     if (!trimmedQuestion) return;
     setSending(true);
-    pendingRef.current = pendingSend(pendingRef.current, activeGroupId, trimmedQuestion);
+    const ids = [...new Set(chosen.map(({ id }) => id))];
+    // The same words to somebody else are another message.
+    pendingRef.current = pendingSend(pendingRef.current, activeGroupId, [trimmedQuestion, ...ids].join('\n'));
     socket.timeout(SEND_TIMEOUT_MS).emit(
       'message:send',
-      { groupId: activeGroupId, message: trimmedQuestion, type: 'text', clientMessageId: pendingRef.current.id },
+      { groupId: activeGroupId, message: trimmedQuestion, type: 'text', mentions: ids.map((user) => ({ user })), clientMessageId: pendingRef.current.id },
       (timedOut, response) => {
         setSending(false);
         const problem = sendProblem(timedOut, response);
         if (problem) toast.error(problem);
         else {
           pendingRef.current = null;
-          setQuestion('');
+          write('', 0, []);
         }
       },
     );
@@ -228,22 +304,33 @@ function AskAIBox({ onUploadDocuments, onAddDocuments, onOpenDocuments, onAskAi,
         </div>
       )}
 
-      <textarea
-        ref={textareaRef}
-        rows={1}
-        className="w-full resize-none overflow-hidden bg-transparent px-1 py-1 text-sm leading-6 text-primaryText outline-none placeholder:text-secondaryText"
-        placeholder="Type a message or @AI..."
-        value={question}
-        onChange={handleInputChange}
-        onBlur={stopTyping}
-        disabled={sending}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' && !e.shiftKey) {
-            e.preventDefault();
-            handleSend();
-          }
-        }}
-      />
+      <div className="relative">
+        {isListOpen && <MentionList id="mention-list" options={options} selected={current} onChoose={choose} />}
+        <textarea
+          ref={textareaRef}
+          aria-label="Message"
+          aria-autocomplete="list"
+          aria-controls={isListOpen ? 'mention-list' : undefined}
+          aria-activedescendant={isListOpen ? `mention-list-${current}` : undefined}
+          rows={1}
+          className="w-full resize-none overflow-hidden bg-transparent px-1 py-1 text-sm leading-6 text-primaryText outline-none placeholder:text-secondaryText"
+          placeholder="Type a message, @name or @AI..."
+          value={question}
+          onChange={handleInputChange}
+          onSelect={(event) => setCaret(event.currentTarget.selectionStart)}
+          onFocus={() => setHasFocus(true)}
+          onBlur={() => {
+            setHasFocus(false);
+            stopTyping();
+          }}
+          disabled={sending}
+          onKeyDown={handleKeyDown}
+        />
+      </div>
+      <p role="status" className="sr-only">{isListOpen ? `${options.length} to choose from. Use the arrow keys and Enter.` : ''}</p>
+      {chosen.length > 0 && !asksAi && (
+        <p className="px-1 text-xs text-secondaryText [overflow-wrap:anywhere]">Will be notified: {chosen.map(({ name, detail }) => (detail ? `${name} (${detail})` : name)).filter((label, i, all) => all.indexOf(label) === i).join(', ')}</p>
+      )}
 
       <div className="mt-1 flex items-center justify-between">
         <div className="relative" ref={plusMenuRef}>

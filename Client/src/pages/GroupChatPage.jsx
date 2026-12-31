@@ -1,4 +1,4 @@
-import { Activity, Gavel, Hash, FileText, Users } from 'lucide-react';
+import { Activity, Gavel, Hash, History, FileText, Users } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
@@ -7,9 +7,11 @@ import groupsApi from '../api/groups.api.js';
 import useAuth from '../hooks/useAuth.jsx';
 import useMessages from '../hooks/useMessages.jsx';
 import useSocket from '../hooks/useSocket.jsx';
+import useCatchUp from '../hooks/useCatchUp.js';
 import useDecisions from '../hooks/useDecisions.js';
 import useDocuments from '../hooks/useDocuments.js';
 import AskAIBox from '../components/ai/AskAIBox.jsx';
+import CatchUpPanel from '../components/catchUp/CatchUpPanel.jsx';
 import MessageList from '../components/chat/MessageList.jsx';
 import TypingIndicator from '../components/chat/TypingIndicator.jsx';
 import DecisionDialog from '../components/decisions/DecisionDialog.jsx';
@@ -24,7 +26,7 @@ import Modal from '../components/shared/Modal.jsx';
 function GroupChat({ groupId, detailsCollapsed, setDetailsCollapsed }) {
   const navigate = useNavigate();
   const { user: currentUser } = useAuth();
-  const { socket, isConnected } = useSocket();
+  const { socket, isConnected, aiEnabled } = useSocket();
   const [group, setGroup] = useState(null);
   const [members, setMembers] = useState([]);
   const [typingUsers, setTypingUsers] = useState([]);
@@ -39,6 +41,9 @@ function GroupChat({ groupId, detailsCollapsed, setDetailsCollapsed }) {
   const { reload: reloadDecisions } = decisions;
   const [isDecisionsOpen, setIsDecisionsOpen] = useState(false);
   const [markedMessage, setMarkedMessage] = useState(null);
+  const catchUp = useCatchUp(groupId);
+  const [isCatchUpOpen, setIsCatchUpOpen] = useState(false);
+  const closeCatchUp = useCallback(() => setIsCatchUpOpen(false), []);
   // Stable, or the dialogs would take the focus back on every render.
   const closeDecisions = useCallback(() => setIsDecisionsOpen(false), []);
   const closeMarked = useCallback(() => setMarkedMessage(null), []);
@@ -110,7 +115,7 @@ function GroupChat({ groupId, detailsCollapsed, setDetailsCollapsed }) {
     appendMessage,
     updateMessage,
     retry: retryMessages,
-  } = useMessages(groupId);
+  } = useMessages(groupId, catchUp.isReady); // after the read state, because showing the messages moves it
 
   // Clear typing users on room change or disconnect
   useEffect(() => {
@@ -287,6 +292,11 @@ function GroupChat({ groupId, detailsCollapsed, setDetailsCollapsed }) {
     fetchGroupDetails();
   }, [fetchGroupDetails]);
 
+  // Someone may have joined since the page was opened.
+  const refreshMembers = useCallback(() => {
+    groupsApi.getById(groupId).then((data) => setMembers(data.members || []), () => {}); // the list from before still works
+  }, [groupId]);
+
   const gridColsClass = detailsCollapsed
     ? 'xl:grid-cols-[64px_minmax(0,1fr)_minmax(260px,18%)]'
     : 'xl:grid-cols-[minmax(260px,18%)_minmax(0,1fr)_minmax(260px,18%)]';
@@ -336,15 +346,23 @@ function GroupChat({ groupId, detailsCollapsed, setDetailsCollapsed }) {
               <div className="flex h-8 w-8 items-center justify-center border-2 border-border bg-groupBlue text-primaryText">
                 <Hash className="h-3.5 w-3.5" strokeWidth={2.25} />
               </div>
-              <div className="min-w-0 flex-1 border-2 border-border bg-[#0f131b] px-3 py-2 shadow-group">
+              <div className="min-w-0 flex-1 basis-48 border-2 border-border bg-[#0f131b] px-3 py-2 shadow-group">
                 <p className="truncate text-base font-black uppercase tracking-[0.14em] text-primaryText">
                   {loading ? 'Loading workspace...' : groupDisplayName}
                 </p>
               </div>
               <button
                 type="button"
+                onClick={() => setIsCatchUpOpen(true)}
+                className="flex items-center gap-1.5 border-2 border-border bg-[#0f131b] px-1.5 py-2 text-[10px] font-black uppercase text-primaryText hover:border-groupBlue sm:gap-2 sm:px-2 sm:text-xs sm:tracking-[0.1em]"
+              >
+                <History className="h-4 w-4" strokeWidth={2.25} aria-hidden="true" />
+                What did I miss?{catchUp.readState?.unreadCount > 0 && <span className="bg-groupBlue px-1.5">{catchUp.readState.unreadCount.toLocaleString('en')}<span className="sr-only"> unread when you came in</span></span>}
+              </button>
+              <button
+                type="button"
                 onClick={() => setIsDecisionsOpen(true)}
-                className="flex items-center gap-2 border-2 border-border bg-[#0f131b] px-2 py-2 text-xs font-black uppercase tracking-[0.1em] text-primaryText hover:border-groupBlue"
+                className="flex items-center gap-1.5 border-2 border-border bg-[#0f131b] px-1.5 py-2 text-[10px] font-black uppercase text-primaryText hover:border-groupBlue sm:gap-2 sm:px-2 sm:text-xs sm:tracking-[0.1em]"
               >
                 <Gavel className="h-4 w-4" strokeWidth={2.25} aria-hidden="true" />
                 Decisions ({decisions.active.length}{decisions.hasMore.active && '+'})
@@ -394,6 +412,8 @@ function GroupChat({ groupId, detailsCollapsed, setDetailsCollapsed }) {
                 onOpenDocuments={() => setIsDocumentsModalOpen(true)}
                 onAskAi={handleAskAi}
                 activeGroupId={groupId}
+                members={members}
+                onMentionStart={refreshMembers}
               />
             </div>
           </section>
@@ -425,6 +445,7 @@ function GroupChat({ groupId, detailsCollapsed, setDetailsCollapsed }) {
         {ariaAnnouncement}
       </div>
 
+      {isCatchUpOpen && <CatchUpPanel groupId={groupId} catchUp={catchUp} aiEnabled={aiEnabled} onClose={closeCatchUp} />}
       {isDecisionsOpen && <DecisionsPanel decisions={decisions} canManage={canManage} onClose={closeDecisions} />}
       {markedMessage && <DecisionDialog groupId={groupId} message={markedMessage} decisions={decisions} onClose={closeMarked} />}
 
@@ -458,11 +479,13 @@ function GroupChat({ groupId, detailsCollapsed, setDetailsCollapsed }) {
   );
 }
 
-// A new page for each group: a reply that comes late belongs to the page that asked, not to the group now open.
+// A new page for each group and person: a reply that comes late belongs to the page that asked, not to the group now open.
+// Another person can sign in without leaving this page, through a second tab of the same browser.
 function GroupChatPage() {
   const { groupId } = useParams();
+  const { user } = useAuth();
   const [detailsCollapsed, setDetailsCollapsed] = useState(false);
-  return <GroupChat key={groupId} groupId={groupId} detailsCollapsed={detailsCollapsed} setDetailsCollapsed={setDetailsCollapsed} />;
+  return <GroupChat key={`${user?.id} ${groupId}`} groupId={groupId} detailsCollapsed={detailsCollapsed} setDetailsCollapsed={setDetailsCollapsed} />;
 }
 
 export default GroupChatPage;

@@ -229,6 +229,7 @@ export function createGroupService({ logger = defaultLogger } = {}) {
 					name: m.user.accountStatus === 'deactivated' ? `${m.user.name} (deactivated)` : m.user.name,
 					username: m.user.username,
 					loginId: m.user.loginId,
+					active: m.user.accountStatus !== 'deactivated',
 					...((isOrgAdmin(orgRole) || uId === idString(requesterId)) && m.user.email ? { email: m.user.email } : {}),
 					presence: liveStatus,
 				} : null,

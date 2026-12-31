@@ -32,6 +32,12 @@ The AI returns points, tasks and questions, each with the numbers of its message
 - The AI must say of each task whether it is done and of each question whether it is answered, and code leaves those out. When it was only
   asked to leave them out, it listed a task that was done.
 
+A task is left out when nobody is named, a point already shows its message, and the message plainly is only a remark. In a trial "the payment
+test failed" came back as a task of the person who reported it. A task for the whole group stays. The saved results of the real AI are in
+`Server/tests/helpers/catchUpResults.js`, to check such rules without asking it again.
+
+The other way round, a point whose messages are all shown as tasks is left out too, unless it is marked as not confirmed.
+
 In trials with made-up chats the model still made mistakes that code cannot see: it listed a remark as a task, and a question that had been
 answered. So show the messages next to each item, and never act on an item by itself.
 
@@ -55,3 +61,11 @@ each time, after the AI has answered.
 
 The AI's result is not saved to the database, sent over the socket or written to a log. When something fails, only the kind of error is logged,
 because error texts of Groq and of the validation can quote the chat.
+
+## The screen
+
+`CatchUpPanel` opens from "What did I miss?" in the group's header, and asks only when the person presses its button. `useCatchUp` asks for the
+read state first and holds the messages back until it has the answer, or for 5 seconds at most. The starting point and the result live in the
+memory of that page. The page is made anew for another group and for another person, so a late answer has nowhere to appear.
+
+Each decision also carries `source`, its original message, because its statement may be worded differently.

@@ -85,6 +85,8 @@ export async function catchUp(request) {
 		filter ? findMentions(request, filter) : { items: [], total: 0 },
 		listDecisionChanges({ orgId, groupId, userId, since, limit: DECISIONS_SHOWN }),
 	]);
+	// The original words of each decision: its statement may be worded differently.
+	const sources = await messageService.findSources({ orgId, groupId, messageIds: decisions.changes.map(({ messageId }) => messageId) });
 	const summary = fromOthers ? await readSummary(request, filter, total) : { status: 'nothing_new' };
 	// The AI took a while: someone who was removed or deactivated meanwhile gets nothing.
 	await assertAccountActive(orgId, userId);
@@ -93,7 +95,7 @@ export async function catchUp(request) {
 		range: { after, period, from: since || null, to: startedAt },
 		messages: { total, fromOthers },
 		nothingNew: fromOthers === 0 && decisions.total === 0,
-		decisions: decisions.changes,
+		decisions: decisions.changes.map((decision) => ({ ...decision, source: sources.has(decision.messageId) ? toMessageSource(sources.get(decision.messageId)) : null })),
 		decisionsNotShown: decisions.total - decisions.changes.length,
 		mentions: mentions.items,
 		mentionsNotShown: mentions.total - mentions.items.length,

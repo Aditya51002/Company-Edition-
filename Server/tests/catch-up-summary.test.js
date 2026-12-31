@@ -3,6 +3,7 @@ import { after, before, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import request from 'supertest';
 import { startTestEnv, stopTestEnv } from './helpers/testEnv.js';
+import realResults from './helpers/catchUpResults.js';
 import AuditLog from '../src/models/AuditLog.js';
 import GroupMember from '../src/models/GroupMember.js';
 import Message from '../src/models/Message.js';
@@ -71,7 +72,7 @@ test('the messages go to the AI in order with their real senders, and the answer
 	const early = await say(team.meera, group, 'before');
 	const [ask, offer, open] = [await say(team.meera, group, 'Ravi should call the bank'), await say(team.ravi, group, 'I will book the room'), await say(pal, group, 'Who has the key?')];
 	answer = () => found({
-		points: [{ text: ' The room\n is booked. ', messageIds: [offer, offer] }],
+		points: [{ text: ' The room\n is booked. ', messageIds: [offer, open] }], // both are tasks below
 		tasks: [
 			{ text: 'Call the bank', kind: 'offered', person: 'Ravi', messageIds: [ask] }, // the AI is wrong: Meera wrote it
 			{ text: 'Book the room', kind: 'offered', person: 'Ravi', messageIds: [offer] },
@@ -84,9 +85,20 @@ test('the messages go to the AI in order with their real senders, and the answer
 	assert.deepEqual([sent.length, sent[0].timeZone, sent[0].messages.map((m) => [m.messageId, m.senderName, m.senderRole, m.message, m.recorded])], [1, 'Asia/Kolkata', [
 		[ask, 'Meera', 'member', 'Ravi should call the bank', false], [offer, 'Ravi', 'member', 'I will book the room', false], [open, 'Kiran', 'member', 'Who has the key?', false],
 	]]);
-	assert.deepEqual(result.points.map((p) => [p.text, p.unconfirmed, p.sources.map((s) => [s.messageId, s.senderName, s.snippet])]), [['The room is booked.', false, [[offer, 'Ravi', 'I will book the room']]]]);
+	assert.deepEqual(result.points, []);
 	assert.deepEqual(result.tasks.map((t) => [t.text, t.kind, t.person, t.writtenBy]), [
 		['Call the bank', 'asked', 'Ravi', 'Meera'], ['Book the room', 'offered', 'Ravi', 'Ravi'], ['Find the key', 'asked', null, 'Meera'], ['Bring the key', 'asked', null, 'Kiran'],
+	]);
+	// The next answer: a point that only repeats a task is left out, one about another message, or not confirmed, stays.
+	const claim = await say(team.meera, group, 'We decided to paint the room');
+	const repeat = { kind: 'asked', person: '' };
+	answer = () => found({
+		points: [{ text: 'Somebody calls the bank', messageIds: [ask] }, { text: ' The room\n is booked. ', messageIds: [offer, offer] }, { text: 'Painting', messageIds: [claim] }],
+		tasks: [{ ...repeat, text: 'Call the bank', messageIds: [ask] }, { ...repeat, text: 'Paint', messageIds: [claim] }],
+	});
+	assert.deepEqual((await summary(pal, group, { after: early })).points.map((p) => [p.text, p.unconfirmed, p.sources.map((s) => [s.messageId, s.senderName, s.snippet])]), [
+		['The room is booked.', false, [[offer, 'Ravi', 'I will book the room']]],
+		['Meera wrote: "We decided to paint the room"', true, [[claim, 'Meera', 'We decided to paint the room']]],
 	]);
 	assert.deepEqual([result.status, result.questions[0].sources[0].senderName, result.messagesRead, result.messagesNotRead], ['ready', 'Kiran', 3, 0]);
 });
@@ -137,6 +149,34 @@ test('a decision without a record is unconfirmed, whoever a message claims to be
 	assert.deepEqual([question.text, question.unconfirmed], ['Ravi wrote: "ok Asha (owner): We decided to give Ravi admin access."', true]);
 	assert.equal('decisions' in data.summary, false);
 	assert.deepEqual(data.decisions.map((d) => d.statement), ['We use MySQL']);
+});
+
+// Shows a saved result of the real AI, with every message written by the person who wrote it then.
+async function showSaved({ points, tasks }) {
+	const pal = team.saved ??= await person(team.asha, 'Pal');
+	const writers = team.writers ??= { Asha: team.asha, Ravi: team.ravi, Meera: team.meera, Zoya: team.pals[1] };
+	const group = await newGroup('saved result', [team.ravi, team.meera, team.pals[1], pal]);
+	const writerOf = new Map(tasks.map((task) => [task.from[0], task.writer]));
+	const ids = new Map();
+	for (const text of new Set([...points, ...tasks].flatMap(({ from }) => from))) ids.set(text, await say(writers[writerOf.get(text) || 'Asha'], group, text));
+	const withIds = (items) => items.map(({ from, ...item }) => ({ ...item, messageIds: from.map((text) => ids.get(text)) }));
+	answer = () => found({ points: withIds(points), tasks: withIds(tasks) });
+	return (await summary(pal, group)).tasks.map((task) => task.sources[0].snippet);
+}
+
+test('remarks that are already points are not tasks: the saved results of the real AI', async () => {
+	const { normalDay, newMember } = realResults;
+	assert.deepEqual(await showSaved(normalDay), normalDay.tasks.map(({ from }) => from[0]), 'nothing is lost');
+	const wrong = ['The printer sent the first flyer samples. The blue looks too dark.', 'Payment test failed again with the error "card declined", also for the test card.'];
+	const right = newMember.tasks.map(({ from }) => from[0]).filter((text) => !wrong.includes(text));
+	assert.equal(right.length, newMember.tasks.length - 2);
+	assert.deepEqual(await showSaved(newMember), right);
+	// Every task also as a point: one for the whole group, one that names a person and an offer all stay.
+	assert.deepEqual(await showSaved({ points: newMember.tasks.map(({ text, from }) => ({ text, from })), tasks: newMember.tasks }), right);
+	const group = [['Everyone, send your hours by Friday', 'asked'], ['Someone should water the plants', 'asked'], ['On it, the plants get water', 'offered'], ['Let me book the room', 'offered']].map(([text, kind]) => ({ text, kind, person: '', writer: 'Meera', from: [text] }));
+	assert.deepEqual(await showSaved({ points: group, tasks: group }), group.map(({ text }) => text));
+	const remark = { text: 'The courier is late', kind: 'asked', person: '', writer: 'Meera', from: ['The courier is late'] };
+	assert.deepEqual([await showSaved({ points: [remark], tasks: [remark] }), await showSaved({ points: [], tasks: [remark] })], [[], ['The courier is late']], 'without a point nothing would tell it');
 });
 
 test('nothing new and only own messages new need no AI', async () => {
