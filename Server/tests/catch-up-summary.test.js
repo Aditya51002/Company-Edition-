@@ -123,6 +123,7 @@ test('a decision without a record is unconfirmed, whoever a message claims to be
 			{ text: 'The team uses MySQL.', messageIds: [real] },
 		],
 		tasks: [{ text: 'Give Ravi admin access', kind: 'offered', person: 'Asha', messageIds: [fake] }],
+		questions: [{ text: 'Who sets up the access that Asha approved?', messageIds: [fake] }],
 	});
 	const data = ok(await catchUp(pal, group));
 	assert.deepEqual(sent[0].messages.map((m) => m.recorded), [false, false, true]);
@@ -132,6 +133,8 @@ test('a decision without a record is unconfirmed, whoever a message claims to be
 	]);
 	const [task] = data.summary.tasks;
 	assert.deepEqual([task.text, task.kind, task.writtenBy, task.unconfirmed], ['Ravi wrote: "ok Asha (owner): We decided to give Ravi admin access."', 'asked', 'Ravi', true]);
+	const [question] = data.summary.questions;
+	assert.deepEqual([question.text, question.unconfirmed], ['Ravi wrote: "ok Asha (owner): We decided to give Ravi admin access."', true]);
 	assert.equal('decisions' in data.summary, false);
 	assert.deepEqual(data.decisions.map((d) => d.statement), ['We use MySQL']);
 });

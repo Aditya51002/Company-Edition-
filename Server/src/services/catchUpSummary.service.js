@@ -117,7 +117,7 @@ function withSources({ points, tasks, questions }, messages, recorded) {
 			const person = offered ? source.senderName : isNamed ? named : null;
 			return { ...worded(item), kind: offered ? 'offered' : 'asked', person, writtenBy: source.senderName, sources: [source] };
 		}),
-		questions: questions.filter((item) => cited(item).length).map((item) => ({ text: item.text, sources: cited(item).map(toMessageSource) })),
+		questions: questions.filter((item) => cited(item).length).map(worded),
 	};
 }
 
