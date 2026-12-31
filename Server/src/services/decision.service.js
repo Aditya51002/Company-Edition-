@@ -81,6 +81,22 @@ export async function listDecisions({ orgId, groupId, userId, status, page, limi
 	return { items: await toDtos({ orgId, groupId }, items), page, limit, total, totalPages: Math.ceil(total / limit), hasNextPage: page * limit < total };
 }
 
+// What was made, replaced or withdrawn since then, the latest change first. since: a date, or null for everything.
+// A replaced one is not listed itself: the decision that replaced it is newer, so it is in the list and names it.
+export async function listDecisionChanges({ orgId, groupId, userId, since, limit }) {
+	await groupService.verifyMemberAccess({ orgId, groupId, userId });
+	const filter = { orgId, group: groupId, status: { $ne: 'replaced' }, ...(since && { $or: [{ createdAt: { $gt: since } }, { withdrawnAt: { $gt: since } }] }) };
+	const [items, total] = await Promise.all([
+		Decision.find(filter).sort({ updatedAt: -1, _id: -1 }).limit(limit).populate(PEOPLE).lean(),
+		Decision.countDocuments(filter),
+	]);
+	const changes = (await toDtos({ orgId, groupId }, items)).map((decision) => ({
+		...decision,
+		change: decision.status === 'withdrawn' ? 'withdrawn' : decision.replaces ? 'replaced' : 'made',
+	}));
+	return { changes, total };
+}
+
 // These records as they are now. Ids that name no decision of this group are simply absent.
 export async function findDecisions({ orgId, groupId, ids }) {
 	const valid = ids.filter((id) => /^[a-f0-9]{24}$/i.test(id));

@@ -1,6 +1,6 @@
 import messageService from '../message.services.js';
 import Group from '../../models/Group.js';
-import { toMessageDto } from '../../mappers/message.mapper.js';
+import { toMessageDto, toMessageSource } from '../../mappers/message.mapper.js';
 import { AiOffError, ConflictError, DependencyError, ValidationError, WorkspacePolicyViolation } from '../../utils/AppError.js';
 import defaultLogger, { assertLogger } from '../../utils/logger.js';
 import { isPublicError, toPublicError } from '../../utils/publicError.js';
@@ -121,14 +121,7 @@ export function createAiOrchestrator({
 			const message = found.get(String(messageId));
 			if (!message) return [];
 			found.delete(String(messageId));
-			const text = message.message;
-			return [{
-				sourceType, n, similarityScore, messageId: String(message._id),
-				senderName: message.sender?.name || message.sender?.username || 'User',
-				senderRole: message.senderRole || '',
-				sentAt: message.createdAt,
-				snippet: text.length > 280 ? `${text.slice(0, 280)}...` : text,
-			}];
+			return [{ sourceType, n, similarityScore, ...toMessageSource(message) }];
 		});
 	}
 
