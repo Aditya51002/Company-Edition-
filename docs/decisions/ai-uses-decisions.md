@@ -5,6 +5,7 @@
 **Choice.**
 - The backend reads the group's decisions from MongoDB after the membership check. They are not in the search index, so a replaced one can never be found there as if it were valid.
 - They get their own block in the prompt, apart from chat: the statement, who confirmed it, who wrote the message, both dates, and what it replaced.
+- The start of the original message (300 characters) goes along, so the AI can answer "why". It is marked as chat by its writer, not confirmed and not part of the decision, and typed names are hidden in it. It is left out when the message is deleted or says the same as the statement. It counts toward the budget below, so fewer decisions may fit.
 - The block gets about 1,500 tokens, because Groq's free plan allows 8,000 a minute. All decisions are compared with the question by the local embedding model and the best ones go in.
 - The AI is told how many were left out, so it does not claim there are no others.
 - Replaced and withdrawn ones go along only when the question is about a change ("what changed", "why", "still", "before"). They are marked as no longer valid, and current ones get at most 1,000 tokens then, so both fit.

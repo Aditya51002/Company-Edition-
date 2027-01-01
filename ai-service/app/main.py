@@ -92,6 +92,7 @@ class DecisionItem(BaseModel):
     confirmedAt: str
     writtenBy: str = ""
     writtenAt: str
+    original: str = Field(default="", max_length=400)  # the start of the chat message it was made from
     replaces: str = Field(default="", max_length=500)
     replacedBy: str = Field(default="", max_length=500)
     withdrawnBy: str = ""

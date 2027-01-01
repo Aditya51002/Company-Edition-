@@ -235,7 +235,7 @@ def _quoted(text: Any) -> str:
     return _as_data(json.dumps(" ".join(str(text).split()), ensure_ascii=False))
 
 
-def _format_decision(decision: dict[str, Any], number: int, zone: ZoneInfo) -> str:
+def _format_decision(decision: dict[str, Any], number: int, zone: ZoneInfo, members: frozenset[str] = frozenset()) -> str:
     def person(key: str) -> str:
         return _as_data(" ".join(str(decision.get(key) or "").split()) or "an unknown person")
 
@@ -253,10 +253,14 @@ def _format_decision(decision: dict[str, Any], number: int, zone: ZoneInfo) -> s
     if decision["status"] == "withdrawn":
         reason = f"Reason: {_quoted(decision['withdrawReason'])}" if decision.get("withdrawReason") else "No reason was given."
         lines.append(f"Withdrawn by {person('withdrawnBy')} on {changed}. {reason}")
+    original = decision.get("original") or ""
+    if _key(original) not in ("", _key(decision["statement"])):  # the same words again would only use up the budget
+        typed = _quoted(hide_typed_names(original, decision.get("writtenBy"), members))
+        lines.append(f"Chat message it was made from, typed by {person('writtenBy')}, not confirmed and not part of the decision: {typed}")
     return "\n".join(lines)
 
 
-def _format_decisions(shown: list[dict[str, Any]], totals: dict[str, int], zone: ZoneInfo) -> tuple[str, str]:
+def _format_decisions(shown: list[dict[str, Any]], totals: dict[str, int], zone: ZoneInfo, members: frozenset[str]) -> tuple[str, str]:
     """The entries, and what the model must know about the ones that are not there."""
     current = sum(decision["status"] == "active" for decision in shown)
     missing, missing_past = totals.get("current", 0) - current, totals.get("past", 0) - (len(shown) - current)
@@ -269,7 +273,7 @@ def _format_decisions(shown: list[dict[str, Any]], totals: dict[str, int], zone:
         note = "This group has no confirmed decision that is valid now."
     if missing_past > 0:
         note += f" {missing_past} replaced or withdrawn decisions are not shown."
-    return "\n\n".join(_format_decision(d, n, zone) for n, d in enumerate(shown, start=1)) or "None.", note
+    return "\n\n".join(_format_decision(d, n, zone, members) for n, d in enumerate(shown, start=1)) or "None.", note
 
 
 def choose_decisions(state: RagState, query_vector: list[float]) -> list[dict[str, Any]]:
@@ -287,7 +291,7 @@ def choose_decisions(state: RagState, query_vector: list[float]) -> list[dict[st
     def fitting(wanted: list[dict[str, Any]], budget: int) -> tuple[list[dict[str, Any]], int]:
         kept = []
         for decision in wanted:
-            size = count_tokens(_format_decision(decision, 99, zone) + "\n\n")
+            size = count_tokens(_format_decision(decision, 99, zone, state.get("member_names") or frozenset()) + "\n\n")
             if kept and size > budget:  # the best one always goes in, however long
                 break
             kept.append(decision)
@@ -427,7 +431,7 @@ def _assemble_prompts(state: RagState, chunks: list[dict[str, Any]], messages: l
     zone = _zone(state.get("time_zone"))
     members = state.get("member_names") or frozenset()
     decisions = state.get("shown_decisions") or []
-    decisions_text, decisions_note = _format_decisions(decisions, state.get("decision_totals") or {}, zone)
+    decisions_text, decisions_note = _format_decisions(decisions, state.get("decision_totals") or {}, zone, members)
     history_text = _format_history(messages, was_summarized, zone, first_number=len(decisions) + len(chunks) + 1, members=members)
     context_text = _format_context(chunks, zone, first_number=len(decisions) + 1, members=members)
 
