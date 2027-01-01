@@ -6,8 +6,9 @@ from typing import Any, Literal
 
 from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, SecretStr, field_validator
 
+from app.apps import AppAccess, AppDetails
 from app.catch_up import CatchUpFailed, catch_up
 from app.config import settings
 from app.errors import public_message, redact
@@ -119,6 +120,7 @@ class AskRequest(BaseModel):
     decisionTotals: DecisionTotals = Field(default_factory=DecisionTotals)
     timeZone: str = Field(default="UTC", max_length=64)
     stream: bool = False
+    apps: AppDetails | None = None
     options: AskOptions = Field(default_factory=AskOptions)
 
 
@@ -231,7 +233,7 @@ async def index_chat_messages(req: IndexMessagesRequest, _auth: None = Depends(r
 
 
 @app.post("/ask")
-async def ask(req: AskRequest, _auth: None = Depends(require_backend_token)):
+async def ask(req: AskRequest, _auth: None = Depends(require_backend_token), x_gateway_pass: str | None = Header(default=None)):
     if not req.question.strip():
         raise HTTPException(status_code=400, detail="question is required")
 
@@ -255,6 +257,9 @@ async def ask(req: AskRequest, _auth: None = Depends(require_backend_token)):
         "candidate_limit": opts.candidateLimit or settings.ai_candidate_limit,
         "context_chunk_limit": opts.contextChunkLimit or settings.ai_context_chunk_limit,
     }
+
+    if req.apps and x_gateway_pass:
+        initial_state["apps"] = AppAccess(**req.apps.model_dump(), gatewayPass=SecretStr(x_gateway_pass))
 
     if req.stream:
         async def event_stream():

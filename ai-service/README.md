@@ -59,6 +59,9 @@ Copy `ai-service/.env.example` to `ai-service/.env` and set:
 - `AI_SERVICE_TOKEN` — the same secret value configured in `Server/.env`
 - `GROQ_API_KEY`
 
+For GitHub issues nothing is set here: the backend sends the address of the
+gateway and a short pass with each question (`app/apps.py`).
+
 The server calls the Python service at `AI_SERVICE_URL=http://localhost:8000`.
 Keep the Qdrant URL and API key out of the frontend and source control.
 
