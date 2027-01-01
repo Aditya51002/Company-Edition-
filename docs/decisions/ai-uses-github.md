@@ -9,7 +9,7 @@
 
 **The pass.** The backend signs one for each question, last of all: after the membership, limit and AI checks. It is valid for 2 minutes, for one company, group, person and repo, and for the two read actions. No repo means no pass.
 - It goes to the AI service in a header. A body can end up in an error text or a log; a header does not.
-- Apps work only for the company in `GATEWAY_ORG_ID`, and only with all three settings. A secret that is short or the same as `JWT_SECRET` stops the server at startup.
+- A company can use apps once it has a connection of its own, see [integrations-page.md](integrations-page.md). Without the two gateway settings they are off for all. A secret that is short or the same as `JWT_SECRET` stops the server at startup.
 - After a repo is removed, the next question gets no pass. A question already running keeps its pass until it ends, at most 2 minutes.
 
 **No loop of tool calls.** One small planning request chooses at most two actions; the answer is the second and last request to Groq.
@@ -31,7 +31,7 @@
 2. The code checks the plan: only the two known actions, a state or a number, none twice, at most two. Everything else in it is ignored. The owner and repo come from the group's setting.
 3. Both actions go to the gateway over MCP at the same time, with 10 seconds for all. A reply over 256 KB or of another form counts as a failure.
 4. The results go into a `<github>` block of about 1,000 tokens with the time of the lookup. Every text from GitHub is in quotes on one line. What was left out is said below the block.
-5. The answer. If anything failed, the app itself puts "GitHub could not be reached" in front of it, because the model could forget it. An issue that does not exist is an answer, not a failure.
+5. The answer. If anything failed, the app itself puts "GitHub could not be reached" in front of it, or "GitHub is not connected" if that is the reason, because the model could forget it. An issue that does not exist is an answer, not a failure.
 
 **Tokens of one question** (the allowed answer counts in full):
 
