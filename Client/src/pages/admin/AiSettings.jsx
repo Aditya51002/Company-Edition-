@@ -4,13 +4,14 @@ import orgApi from '../../api/org.api.js';
 
 const errorMessage = (error, fallback) => error.response?.data?.message || error.message || fallback;
 
-// Says only what the code does. Change it together with what the AI service sends (graph.py, message_index.py, rag_store.py, workspace_prompt.py).
+// Says only what the code does. Change it together with what the AI service sends (graph.py, apps.py, message_index.py, rag_store.py, workspace_prompt.py).
 const SENT = [
   {
     to: 'Groq, to write answers',
     items: [
       'When someone asks @AI: the question, the group\'s name and AI settings, the group\'s most recent messages, and the parts of its older messages and files that fit the question. Messages go with the sender\'s name, group role and time.',
       'With each question: the group\'s confirmed decisions, or the ones that fit best if there are many. Each goes with the names of the person who confirmed it and the person who wrote the message, both dates, the start of that message (about 300 characters), and what it replaced. If the question is about a change, also replaced and withdrawn decisions, with the reason and the name of the person who withdrew them.',
+      'With each question in a group with a GitHub repo: first the question and the start of the last 5 messages, with the sender\'s name, group role and time, to find out if an issue is needed. If so, the newest issues, 20 at most, or the ones asked for by number. They go with title, state, labels, dates and the author\'s GitHub name, and an issue asked for by number also with the start of its text.',
       'When someone asks for a summary of what they missed: the group\'s messages of that time, the newest first until the limit is reached. They go with the sender\'s name, group role and time, the names of attached files if there is no text, and a mark if the message is a confirmed decision.',
       'When someone creates a group with AI settings, or changes them: those settings.',
     ],
@@ -21,6 +22,12 @@ const SENT = [
       'After each chat message: its text, with the sender\'s name, group role and time, and the start of the messages around it.',
       'After each file upload: the text of the file and its name.',
       'When someone asks @AI: the question, turned into numbers for the search.',
+    ],
+  },
+  {
+    to: 'GitHub, to read issues',
+    items: [
+      'Only in a group with a GitHub repo, and only when a question needs it: the name of the repo, and the number of the issue or whether open or closed ones are wanted. Never the question, a message or a member\'s name.',
     ],
   },
 ];

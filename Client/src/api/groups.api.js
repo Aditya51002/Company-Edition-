@@ -31,6 +31,16 @@ export const groupsApi = {
     return response.data?.data || response.data;
   },
 
+  setGithubRepo: async (groupId, repo) => {
+    const response = await axiosClient.put(`/groups/${groupId}/github-repo`, { repo });
+    return response.data.data.githubRepo;
+  },
+
+  removeGithubRepo: async (groupId) => {
+    await axiosClient.delete(`/groups/${groupId}/github-repo`);
+    return null;
+  },
+
   join: async (groupId) => {
     const response = await axiosClient.post(`/groups/${groupId}/join`);
     return response.data?.data || response.data;

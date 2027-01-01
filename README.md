@@ -206,6 +206,17 @@ AI_SERVICE_URL=http://localhost:8000
 JWT_EXPIRES_IN=12h
 ```
 
+To let `@AI` read GitHub issues, run the hosted gateway and set these in
+`Server/.env`. Without all three, apps are off and everything else works. Only
+the company in `GATEWAY_ORG_ID` can use them. A company owner or admin then
+connects one repo to a group, in the group's "GitHub issues" card.
+
+```dotenv
+GATEWAY_URL=http://127.0.0.1:8200/mcp
+GATEWAY_PASS_SECRET=<at least 32 random characters, not JWT_SECRET, the same as in the gateway>
+GATEWAY_ORG_ID=<the company's id, the same as in the gateway>
+```
+
 `ai-service/.env` can restrict which models the backend may request with
 `ALLOWED_MODELS` (comma-separated; empty means only `GROQ_MODEL`).
 

@@ -6,7 +6,7 @@ const RULES = [
 	[/\bgsk_\w+/g, '[redacted]'],
 	[/\/\/[^\s"'\\/@]+:[^\s"'\\/@]+@/g, '//[redacted]@'], // passwords inside addresses
 ];
-const SECRET_VARIABLES = ['AI_SERVICE_TOKEN', 'JWT_SECRET', 'IMAGEKIT_PRIVATE_KEY', 'GROQ_API_KEY'];
+const SECRET_VARIABLES = ['AI_SERVICE_TOKEN', 'JWT_SECRET', 'GATEWAY_PASS_SECRET', 'IMAGEKIT_PRIVATE_KEY', 'GROQ_API_KEY'];
 
 export function redact(text) {
 	let clean = RULES.reduce((value, [pattern, replacement]) => value.replace(pattern, replacement), String(text));

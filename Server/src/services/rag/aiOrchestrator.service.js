@@ -9,6 +9,7 @@ import { getIO } from '../../socket/io.js';
 import eventBus from '../eventBus.service.js';
 import { validateClientMessageId } from '../../validators/message.validator.js';
 import { startAiQuestion } from '../rateLimit.service.js';
+import { appAccess } from '../appPass.service.js';
 import { startAiWork } from '../aiSwitch.service.js';
 import * as decisionService from '../decision.service.js';
 import { computeFingerprint, getOrCreateWorkspacePrompt } from './workspacePrompt.service.js';
@@ -145,7 +146,7 @@ export function createAiOrchestrator({
 		const emitEvent = (event, data) => emit(onEvent, event, data);
 
 		const group = await Group.findOne({ _id: groupId, orgId })
-			.select('orgId name aiConfiguration promptTemplate')
+			.select('orgId name aiConfiguration promptTemplate githubRepo')
 			.populate(fromParent('promptTemplate'))
 			.lean();
 		const groupName = group?.name || '';
@@ -229,13 +230,16 @@ export function createAiOrchestrator({
 		};
 
 		if (!(await work.isCurrent())) throw new AiOffError();
+		// Signed last: everything that can refuse the question has been checked. In a header, so it is never part of the body.
+		const apps = appAccess({ orgId, groupId, userId, repo: group.githubRepo });
 		const resp = await fetch(`${AI_SERVICE_URL}/ask`, {
 			method: 'POST',
 			headers: {
 				'Content-Type': 'application/json',
 				'X-AI-Service-Token': process.env.AI_SERVICE_TOKEN || '',
+				...(apps && { 'X-Gateway-Pass': apps.pass }),
 			},
-			body: JSON.stringify(payload),
+			body: JSON.stringify(apps ? { ...payload, apps: apps.details } : payload),
 			signal: AbortSignal.timeout(AI_CONFIG.timeoutMs),
 		});
 

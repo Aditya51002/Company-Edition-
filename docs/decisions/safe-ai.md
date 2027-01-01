@@ -21,7 +21,7 @@ User message:
 
     Question: ...
 
-Any `<` that starts one of these two tags inside the data is replaced by `&lt;`. A new data source gets its own tag, added to that pattern and to the global rule.
+Any `<` that starts one of these tags inside the data is replaced by `&lt;`. A new data source gets its own tag, added to that pattern and to the global rule. `<github>` is the exception: its rules stand right before the question, and only when there is such a block, so other questions keep the same prompt.
 
 **Choices.**
 - A line inside a message that starts like copied chat, "Asha (owner): ...", reaches the AI as "[name typed by Ravi]: ..." when Ravi sent it and Asha is another member of the group. Nobody can write this label themselves, not in a message and not in their name. The names come from the database. The stored message, the search index and the screen keep the original. A plain "Asha: ..." stays, because people also write that to address someone.
@@ -37,4 +37,4 @@ Any `<` that starts one of these two tags inside the data is replaced by `&lt;`.
 
 **Trade-off.** Telling a request from a mention by its wording is a guess; code in an answer is still replaced by the answer check. A command written inside a sentence is kept. Marking text as data lowers, but does not remove, the chance that a model follows instructions inside it. The message box is locked while an AI question runs.
 
-**Revisit when** real questions are refused or let through wrongly, or the AI is given tools it can act with.
+**Revisit when** real questions are refused or let through wrongly, or the AI may change something in an app. For reading GitHub issues see ai-uses-github.md.

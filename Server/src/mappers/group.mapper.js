@@ -1,3 +1,5 @@
+import { appSettingsFor } from '../config/apps.js';
+
 function getId(value) {
 	// A raw ObjectId's .id is its 12-byte Buffer, so convert ObjectIds before trying .id.
 	if (typeof value?.toHexString === 'function') return value.toHexString();
@@ -14,6 +16,8 @@ export function toGroupDto(group, { memberCount, documentCount } = {}) {
 		visibility: group.visibility,
 		departmentId: group.departmentId ? getId(group.departmentId) : null,
 		aiConfiguration: group.aiConfiguration || undefined,
+		// Left out where the company has no apps.
+		...(appSettingsFor(group.orgId) ? { githubRepo: group.githubRepo || null } : {}),
 		ownerId: getId(group.owner),
 		createdAt: group.createdAt,
 		archived: Boolean(group.archived),
@@ -22,9 +26,9 @@ export function toGroupDto(group, { memberCount, documentCount } = {}) {
 	};
 }
 
-// For people outside the group who may join it. AI settings hold free text written for its members.
+// For people outside the group who may join it. AI settings hold free text written for its members, and the repo is theirs to know.
 export function toDiscoverableGroupDto({ group, ...counts }) {
-	const { aiConfiguration: _members, ...dto } = toGroupDto(group, counts);
+	const { aiConfiguration: _members, githubRepo: _repo, ...dto } = toGroupDto(group, counts);
 	return dto;
 }
 

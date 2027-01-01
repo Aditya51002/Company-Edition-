@@ -10,6 +10,7 @@ import {
 import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import AISettingsModal from './AISettingsModal.jsx';
+import GithubRepoCard from './GithubRepoCard.jsx';
 import groupsApi from '../../api/groups.api.js';
 import {
   formatDocumentSize,
@@ -27,6 +28,7 @@ export default function GroupDetailsPanel({
   onOpenDocuments,
   decisions,
   onOpenDecisions,
+  onGithubRepoChange,
 }) {
   const [showAiSettings, setShowAiSettings] = useState(false);
   const [leaving, setLeaving] = useState(false);
@@ -226,6 +228,8 @@ export default function GroupDetailsPanel({
               {aiDomain} • {aiPersona}
             </div>
           </div>
+
+          {group?.githubRepo !== undefined && <GithubRepoCard groupId={activeGroupId} repo={group.githubRepo} onChange={onGithubRepoChange} />}
 
           {/* Action: Leave Group */}
           <div className="rounded-sm border-2 border-border bg-[#0f131b] p-2">

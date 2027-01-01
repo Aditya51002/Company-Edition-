@@ -336,6 +336,7 @@ function GroupChat({ groupId, detailsCollapsed, setDetailsCollapsed }) {
               onOpenDocuments={() => setIsDocumentsModalOpen(true)}
               decisions={decisions}
               onOpenDecisions={() => setIsDecisionsOpen(true)}
+              onGithubRepoChange={(githubRepo) => setGroup((current) => ({ ...current, githubRepo }))}
             />
           </aside>
         )}
