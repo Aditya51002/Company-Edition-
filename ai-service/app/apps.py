@@ -82,6 +82,28 @@ def read_plan(text: Any, allowed: list[str]) -> tuple[str, list[tuple[str, dict[
     return " ".join(question.split())[:500], actions[:MAX_ACTIONS]
 
 
+# shortcut: English wording only, add other languages if their clear questions get no lookup.
+_ASKS_BY_NUMBER = re.compile(r"\b(?:github issue #?|issues? ?#)(\d{1,9}\b(?:(?:,? (?:and|or|&) |, ?)#\d{1,9}\b)*)", re.IGNORECASE)
+# "open" in "how do I open issues" is something to do, not a state.
+_ASKS_BY_STATE = re.compile(
+    r"(?<!\bto )(?<!\bi )(?<!\bwe )(?<!\byou )\b(open|closed)(?: (?:and|or) (open|closed))? (?:github )?issues?\b(?! ?#)"
+    r"|\bissues (?:(?:are|were|have been) )?(?:(?:still|currently|now|already) )?(open|closed)\b", re.IGNORECASE)
+_ASKS_FOR_LIST = re.compile(
+    r"\b(?:list|show)(?: me)?(?: all)?(?: of)?(?: the| our)? issues\b(?! (?:with|we|they|he|she|you)\b)"
+    r"|\bgithub issues?\b(?! ?#?\d)|\bissues? (?:on|in|from) (?:our |the )?(?:github|repo|repository)\b", re.IGNORECASE)
+
+
+def clear_actions(question: str, allowed: list[str]) -> list[tuple[str, dict[str, Any]]]:
+    """The lookups that the question itself clearly asks for. Used when the model planned none: it sometimes misses them."""
+    question = " ".join(question.split())
+    numbers = [int(n) for match in _ASKS_BY_NUMBER.finditer(question) for n in re.findall(r"\d+", match[1])]
+    actions = [(GET, {"issue_number": n}) for n in dict.fromkeys(numbers) if n]
+    states = {state.lower() for match in _ASKS_BY_STATE.finditer(question) for state in match.groups() if state}
+    if states or _ASKS_FOR_LIST.search(question):
+        actions.append((LIST, {"state": states.pop() if len(states) == 1 else "all"}))
+    return [step for step in actions if step[0] in allowed][:MAX_ACTIONS]
+
+
 def _text(value: Any) -> str:
     return str(value).encode("utf-8", "replace").decode()  # half an emoji cannot be sent on
 

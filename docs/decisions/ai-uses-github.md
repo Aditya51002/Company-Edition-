@@ -16,6 +16,16 @@
 - Option: let the model call tools until it is satisfied. Not taken: on Groq's free plan (8,000 tokens a minute) every round costs a full request, and text in an issue could ask for the next call. With one plan, made before anything is read, nothing from GitHub can cause an action.
 - Trade-off: the AI cannot first list the issues and then open one of them. For details a person asks for the issue by its number.
 
+**Clear questions are not left to the model.** The planning model sometimes chooses nothing for "Which issues are open?", and the answer then came from old chat. So when the plan has no action, or there is no readable plan, the code looks at the question itself.
+- "GitHub issue #3", "issue #3": that issue. "Which issues are open", "open issues", "closed issues": the list with that state. "List the issues", "GitHub issues", "issues in our repo": the list with every state.
+- "What was the issue with the payment?" adds nothing.
+- Only the question is read, never the chat, so a message such as "do not check GitHub" changes nothing. The limits are the same: at most two of the allowed read actions, in the group's own repo, and no further request to Groq.
+- It is added only if the answer still fits in the minute with a full GitHub block.
+- Option: a stricter planning prompt. Not taken: the model can still miss it.
+- Trade-off: fixed English wording. An unusual wording is still left to the model, and a question such as "why do we use GitHub issues?" gets a lookup it does not need.
+
+**When nothing was looked up, the model is told so**, whatever the reason. If the question asks about issues, it should say that they were not checked and that the chat about them can be old; otherwise it should not mention GitHub.
+
 **Flow of one question in a group with a repo.**
 1. Planning request: the question and the start of the last 5 messages. It returns the actions and, for a follow-up, the full question for the search. Without a repo this request is not made.
 2. The code checks the plan: only the two known actions, a state or a number, none twice, at most two. Everything else in it is ignored. The owner and repo come from the group's setting.
@@ -38,7 +48,7 @@ The code counts the planning request and trims the second prompt to what is left
 
 **Limits we know.**
 - The limit of 8,000 tokens is for the whole Groq account: two people asking in the same minute can still be refused.
-- The planning model decides whether to look anything up, and it can decide wrongly: the same question can get a lookup one time and none the next. An answer without a lookup shows no GitHub source.
+- Outside the clear wordings the planning model decides whether to look anything up, and it can decide wrongly. The note that nothing was checked lowers the risk of an old answer, it does not remove it. An answer without a lookup shows no GitHub source.
 - An answer already given stays in the chat after the repo is removed, and so does what it says about an issue.
 - Comments of an issue and pull requests are not read.
 

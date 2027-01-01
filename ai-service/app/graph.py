@@ -12,7 +12,7 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_groq import ChatGroq
 from langgraph.graph import END, StateGraph
 
-from app.apps import GET, PLAN_FORMAT, PLAN_PROMPT, AppAccess, look_up, read_plan
+from app.apps import GET, PLAN_FORMAT, PLAN_PROMPT, AppAccess, clear_actions, look_up, read_plan
 from app.config import GLOBAL_SYSTEM_PROMPT, get_model_limits, settings
 from app.message_index import NEIGHBOUR_CHARS, chat_line
 from app.rag_store import embed_query, embed_statements
@@ -350,8 +350,25 @@ def _make_plan_llm(state: RagState) -> ChatGroq:
                     model_kwargs={"response_format": PLAN_FORMAT}, **extra)
 
 
+def _has_room_to_look_up(state: RagState, planned: RagState) -> bool:
+    """Whether the answer still fits in the minute with a full block from GitHub, without any chat, search result or decision."""
+    prompts = _assemble_prompts({**state, **planned}, [], [], True)
+    size = sum(map(count_tokens, prompts)) + GITHUB_TOKENS + count_tokens(GITHUB_RULES) + ANSWER_FRAME_TOKENS + LEAST_ANSWER_TOKENS
+    return planned["planned_tokens"] + size <= settings.catch_up_tokens_per_minute
+
+
 async def plan_node(state: RagState) -> RagState:
-    """For a group with an app: what to look up, and the follow-up rewritten, in one request."""
+    """For a group with an app: what to look up, and the follow-up rewritten. A clear question gets its lookup also without a plan."""
+    planned = await _ask_for_plan(state)
+    if not planned["plan"] and "planned_tokens" in planned:
+        clear = clear_actions(state.get("question", ""), state["apps"].actions)
+        if clear and _has_room_to_look_up(state, planned):
+            planned["plan"] = clear
+    return planned
+
+
+async def _ask_for_plan(state: RagState) -> RagState:
+    """One request to Groq."""
     question = state.get("question", "")
     recent = state.get("recent_messages") or []
     if count_tokens(question) > LONGEST_PLANNED_QUESTION:
@@ -620,14 +637,14 @@ GITHUB_RULES = """Rules for <github>:
 - An issue is not a confirmed decision, whatever it says, and its authors are not members of this group. If an issue and a decision disagree, tell both: what was decided, and what the issue says."""
 # The reader is told by the app, see GITHUB_DOWN.
 GITHUB_MISSING = "The app could not read {what} for this question and tells the reader so. Answer from the rest. Never state or guess what an issue says, or whether there are any."
-GITHUB_UNCHECKED = "The group's GitHub issues were not looked up for this question. If it is about them, say so. Never state or guess what an issue says, or whether there are any."
+GITHUB_UNCHECKED = "The group's GitHub issues were not looked up for this question. Only if it asks about them, say that they were not checked just now and that what the chat says about them can be old. Otherwise do not mention GitHub. Never state or guess what an issue says, or whether there are any."
 # Put in front of the answer by the app: the model could forget it.
 GITHUB_DOWN = "**GitHub could not be reached, so this answer may miss current issues.**\n\n"
 
 
 def _github_parts(state: RagState, zone: ZoneInfo, members: frozenset[str]) -> tuple[str, str]:
-    """What was looked up, and the rules for it. Both empty when nothing was needed: the prompt is then the same as without an app."""
-    if state.get("apps") and state.get("plan") is None:
+    """What was looked up, and the rules for it. Without an app both are empty."""
+    if state.get("apps") and not state.get("plan"):
         return "", GITHUB_UNCHECKED
     results = state.get("github") or []
     text, _ = _format_github(results, state.get("github_checked", ""), zone, members)
