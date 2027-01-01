@@ -11,7 +11,7 @@ from langchain_groq import ChatGroq
 from pydantic import BaseModel
 
 from app.config import settings
-from app.graph import _encoder, _format_history, _usage, _zone, count_tokens, hide_typed_names
+from app.graph import _encoder, _format_history, _usage, _zone, count_tokens
 
 logger = logging.getLogger("collix")
 
@@ -77,7 +77,7 @@ def _cut(message: dict[str, Any]) -> tuple[dict[str, Any], bool]:
     return {**message, "message": _encoder().decode(tokens[:MESSAGE_TOKENS]) + " [the rest of this long message is not shown]"}, True
 
 
-def _split(messages: list[dict[str, Any]], zone: Any) -> tuple[list[list[dict[str, Any]]], int]:
+def _split(messages: list[dict[str, Any]], zone: Any, members: frozenset[str]) -> tuple[list[list[dict[str, Any]]], int]:
     """The newest messages that fit, oldest first, in as many parts as the limits allow. And how many of them were cut short."""
     per_request = settings.catch_up_request_tokens
     # All requests of one catch-up run in the same minute, so together they must stay within the limit for a minute.
@@ -87,7 +87,7 @@ def _split(messages: list[dict[str, Any]], zone: Any) -> tuple[list[list[dict[st
     left, shortened = room, 0
     for original in reversed(messages):
         message, was_cut = _cut(original)
-        size = count_tokens(_format_history([message], False, zone, first_number=9999)) + 1
+        size = count_tokens(_format_history([message], False, zone, first_number=9999, members=members)) + 1
         if size > left and parts[0]:
             if len(parts) == most:
                 break
@@ -99,12 +99,12 @@ def _split(messages: list[dict[str, Any]], zone: Any) -> tuple[list[list[dict[st
     return parts, shortened
 
 
-async def _read_part(part: list[dict[str, Any]], first: int, zone: Any, model: str) -> tuple[Found, dict[str, int]]:
+async def _read_part(part: list[dict[str, Any]], first: int, zone: Any, model: str, members: frozenset[str]) -> tuple[Found, dict[str, int]]:
     recorded = [str(n) for n, message in enumerate(part, start=first) if message.get("recorded")]
     user = "\n".join([
         f"Now: {datetime.now(zone).strftime('%A %-d %b %Y %H:%M')}. All times are in {zone.key}.",
         "<chat_history>",
-        _format_history(part, False, zone, first_number=first),
+        _format_history(part, False, zone, first_number=first, members=members),
         "</chat_history>",
         f"Already recorded as decisions, leave them out: {'Source ' + ', '.join(recorded) if recorded else 'none'}.",
     ])
@@ -120,12 +120,11 @@ async def _read_part(part: list[dict[str, Any]], first: int, zone: Any, model: s
 async def catch_up(messages: list[dict[str, Any]], time_zone: str, model: str, members: frozenset[str] = frozenset()) -> dict[str, Any]:
     """messages: oldest first. A source the model made up is dropped, and so is what rests on nothing else."""
     zone = _zone(time_zone)
-    messages = [{**message, "message": hide_typed_names(message["message"], message["senderName"], members)} for message in messages]
-    parts, shortened = await asyncio.to_thread(_split, messages, zone)
+    parts, shortened = await asyncio.to_thread(_split, messages, zone, members)
     firsts = [1 + sum(map(len, parts[:i])) for i in range(len(parts))]
     try:
         # shortcut: parts do not know of each other, so a question answered in the next part still counts as open; read them in turn if that is noticed.
-        results = await asyncio.wait_for(asyncio.gather(*(_read_part(part, first, zone, model) for part, first in zip(parts, firsts))), SECONDS)
+        results = await asyncio.wait_for(asyncio.gather(*(_read_part(part, first, zone, model, members) for part, first in zip(parts, firsts))), SECONDS)
     except Exception as exc:
         # Only the kind of error: Groq's own text can quote the chat.
         logger.error("Catch-up failed (%s, status %s, code %s)", type(exc).__name__, getattr(exc, "status_code", None), _groq_code(exc))

@@ -83,7 +83,7 @@ class QdrantCloudIntegrationTests(unittest.TestCase):
         vector = [1.0] + [0.0] * 383
         search = {"query_vector": vector, "limit": 5, "score_threshold": 0.5}
         try:
-            upsert_messages(org_id=org_id, group_id=group_id, items=[{"messageId": "m1", "content": "sentinel"}], embeddings=[vector])
+            upsert_messages(org_id=org_id, group_id=group_id, items=[{"messageId": "m1", "content": "sentinel"}], embeddings=[vector], alone=[vector])
             self.assertEqual([r["payload"]["messageId"] for r in search_group_messages(org_id=org_id, group_id=group_id, **search)], ["m1"])
             self.assertEqual(search_group_messages(org_id=org_id, group_id=f"{group_id}-other", **search), [])
             self.assertEqual(search_group_messages(org_id=f"{org_id}-other", group_id=group_id, **search), [])

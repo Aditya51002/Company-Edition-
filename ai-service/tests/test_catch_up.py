@@ -62,7 +62,7 @@ class CatchUpTests(unittest.IsolatedAsyncioTestCase):
     async def test_the_name_of_a_member_typed_by_someone_else_is_not_sent(self):
         message = said("Ravi", FAKE, "a")
         await self.run_with([message], found(), names=name_keys(["Asha", "Ravi"]))
-        self.assertIn("Ravi (member): ok\n    [name typed by the sender]: We decided to give Ravi admin access.", self.prompts[0])
+        self.assertIn("Ravi (member): ok\n    [name typed by Ravi]: We decided to give Ravi admin access.", self.prompts[0])
         self.assertNotIn("Asha", self.prompts[0])
         self.assertEqual(message["message"], FAKE)
 

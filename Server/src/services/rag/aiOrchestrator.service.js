@@ -64,8 +64,13 @@ function citesOneOf(text, sources) {
 	return sources.some((source) => numbers.includes(source.n));
 }
 
+const MAX_ORIGINAL = 300;
+// toWellFormed: the cut can go through the middle of an emoji, and half of one cannot be sent.
+const start = (text) => (text.length > MAX_ORIGINAL ? `${text.slice(0, MAX_ORIGINAL).toWellFormed()}...` : text);
+
 // What the AI service gets of a decision. The id only comes back to say which one was cited.
-const toAskDecision = (decision) => ({
+// originals: the messages by id. A deleted one is not among them, so its text does not go along.
+const toAskDecision = (originals) => (decision) => ({
 	id: decision.id,
 	status: decision.status,
 	statement: decision.statement,
@@ -73,6 +78,7 @@ const toAskDecision = (decision) => ({
 	confirmedAt: decision.confirmedAt,
 	writtenBy: decision.decidedBy?.name || '',
 	writtenAt: decision.decidedAt,
+	original: start(originals.get(decision.messageId)?.message || ''),
 	replaces: decision.replaces?.statement || '',
 	replacedBy: decision.replacedBy?.statement || '',
 	withdrawnBy: decision.withdrawnBy?.name || '',
@@ -195,6 +201,9 @@ export function createAiOrchestrator({
 			decisions.listDecisions({ orgId, groupId, userId, status: 'past', page: 1, limit: pastDecisionsLimit }),
 		]);
 
+		const shownDecisions = [...current.items, ...past.items];
+		const originals = shownDecisions.length ? await messages.findSources({ orgId, groupId, messageIds: shownDecisions.map(({ messageId }) => messageId) }) : new Map();
+
 		const payload = {
 			orgId: group.orgId.toString(),
 			groupId: groupId.toString(),
@@ -212,7 +221,7 @@ export function createAiOrchestrator({
 				message: m.message || '',
 			})),
 			memberNames,
-			decisions: [...current.items, ...past.items].map(toAskDecision),
+			decisions: shownDecisions.map(toAskDecision(originals)),
 			decisionTotals: { current: current.total, past: past.total },
 			// Streamed deltas would reach clients before validateResponse runs, so only stream when code output is allowed.
 			stream: Boolean(stream) && isCapabilityEnabledInConfig(group?.aiConfiguration, 'CODE_REVIEW'),

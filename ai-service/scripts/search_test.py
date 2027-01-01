@@ -115,9 +115,15 @@ def fill_index() -> None:
         {"messageId": str(i), "senderRole": "member", "sentAt": "2026-02-01T09:00:00Z", **line(i),
          "before": [line(j) for j in range(max(0, i - 2), i)], "after": [line(j) for j in range(i + 1, min(len(CHAT), i + 3))]}
         for i in range(len(CHAT))
-    ])
+    ], ai_run=0)
     chunks = [{"content": text, "chunkIndex": i, "filename": "handbook.txt"} for i, text in enumerate(HANDBOOK)]
     qdrant_store.upsert_document_chunks(**SCOPE, document_id="handbook", chunks=chunks, embeddings=embed_texts(HANDBOOK))
+
+
+def search_chat(*, limit: int, **search) -> list[dict]:
+    """As the app does it: overlapping results are merged before the places are given out."""
+    found = qdrant_store.search_group_messages(**search, limit=settings.ai_candidate_limit)
+    return [{"payload": {"content": place["text"]}} for place in graph.chat_places(found, [], limit)]
 
 
 async def search_text(question: str, history: list, rewrite: bool) -> str:
@@ -159,7 +165,7 @@ async def main() -> None:
     with patch.object(qdrant_store, "get_qdrant_client", lambda: memory), \
             patch.multiple(settings, qdrant_url="memory", qdrant_api_key="memory", qdrant_collection="search_test"):
         fill_index()
-        await measure("Chat messages", CHAT_QUESTIONS, qdrant_store.search_group_messages, rewrite)
+        await measure("Chat messages", CHAT_QUESTIONS, search_chat, rewrite)
         await measure("Documents", DOCUMENT_QUESTIONS, qdrant_store.search_group_chunks, rewrite)
 
 

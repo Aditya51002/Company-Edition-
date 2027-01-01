@@ -53,6 +53,7 @@ class MessageIndexTests(unittest.TestCase):
         ]}
         for _ in range(2):  # a retry stores nothing new
             self.assertEqual(self.post(body).json(), {"indexed": 1})
+        self.assertEqual(self.client.count("test_messages").count, 2)  # with its neighbours, and alone
         [payload] = self.search("o1", "g1")
         self.assertEqual(
             {key: payload[key] for key in ("orgId", "groupId", "sourceType", "messageId", "senderName", "senderRole", "sentAt")},
@@ -61,6 +62,20 @@ class MessageIndexTests(unittest.TestCase):
         self.assertEqual(payload["content"], "Ben: release this week? " + "x" * 181 + "\nAsha: yes, Friday\nBen: great")
         # The model reads only the start of a long text, so the message itself goes first.
         self.assertTrue(self.embedded[0].startswith("Asha: yes, Friday\n"))
+        self.assertEqual(self.embedded[1], "Asha: yes, Friday")
+
+    def test_both_entries_are_one_message_with_the_better_score(self):
+        weak, other = [0.6, 0.8] + [0.0] * 382, [0.8, 0.6] + [0.0] * 382
+        items = [{"messageId": f"m{i}", "content": f"Asha: {i}"} for i in range(6)]
+        with patch.object(self.client, "upsert", wraps=self.client.upsert) as upsert:
+            qdrant_store.upsert_messages(org_id="o1", group_id="g1", items=items, embeddings=[weak] * 6, alone=[VECTOR] * 5 + [other])
+        self.assertEqual(upsert.call_count, 1)  # never one entry without the other
+        found = qdrant_store.search_group_messages(org_id="o1", group_id="g1", query_vector=VECTOR, limit=6, score_threshold=0.1)
+        self.assertEqual(len(found), 6)  # 12 entries, and still as many different messages as asked for
+        self.assertEqual({r["payload"]["messageId"] for r in found}, {f"m{i}" for i in range(6)})
+        self.assertEqual([round(r["score"], 2) for r in found], [1.0] * 5 + [0.8])
+        with self.assertRaises(ValueError):
+            qdrant_store.upsert_messages(org_id="o1", group_id="g1", items=items, embeddings=[weak] * 6, alone=[])
 
     def test_search_never_crosses_company_or_group(self):
         for org, group, message_id in (("o1", "g1", "mine"), ("o1", "g2", "other-group"), ("o2", "g1", "other-company")):

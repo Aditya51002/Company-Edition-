@@ -1,5 +1,6 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
+import mongoose from 'mongoose';
 import request from 'supertest';
 import { startTestEnv, stopTestEnv } from './helpers/testEnv.js';
 import Decision from '../src/models/Decision.js';
@@ -89,6 +90,29 @@ test('decisions of another group or company are never sent, and none are taken f
 	assert.deepEqual(sent.decisionTotals, { current: 1, past: 0 });
 	assert.deepEqual(data.sources.map((s) => [s.n, s.decisionId]), [[3, mine.id]], 'loaded again by id, company and group');
 	assert.doesNotMatch(JSON.stringify([sent, data]), /secret|forged/);
+});
+
+test('the message a decision was made from goes along, cut short and only while it is there', async () => {
+	const c = await company('originals');
+	const [group, other] = [await c.newGroup('why'), await c.newGroup('elsewhere')];
+	const long = `The hosting team only supports MySQL. ${'x'.repeat(400)}`;
+	const made = async (where, message, statement) => {
+		const messageId = await say(c.ravi, where, message);
+		return { messageId, ...(await call(c, 'post', `/groups/${where}/decisions`, { messageId, statement })).decision };
+	};
+	const mysql = await made(group, long, 'We use MySQL');
+	const gone = await made(group, 'a deleted reason', 'The logo stays blue');
+	await made(other, 'a secret reason', 'Elsewhere');
+	await Message.updateOne({ _id: gone.messageId, orgId: c.orgId }, { $set: { deleted: true } });
+	await made(group, `${'y'.repeat(299)}\u{1F375} tea`, 'We sell tea');
+	// A record that points at a message of another group gets nothing from there.
+	const foreign = await say(c.ravi, other, 'a foreign secret');
+	await Decision.collection.insertOne({ ...(await Decision.findOne({ _id: mysql.id, orgId: c.orgId }).lean()), _id: new mongoose.Types.ObjectId(), message: new mongoose.Types.ObjectId(foreign), statement: 'Broken record' });
+	const { sent } = await ask(c, group);
+	const originals = Object.fromEntries(sent.decisions.map((d) => [d.statement, d.original]));
+	assert.deepEqual(originals, { 'We use MySQL': `${long.slice(0, 300)}...`, 'The logo stays blue': '', 'We sell tea': `${'y'.repeat(299)}\uFFFD...`, 'Broken record': '' });
+	assert.doesNotMatch(JSON.stringify(sent), /secret/);
+	assert.equal((await Message.findOne({ _id: mysql.messageId, orgId: c.orgId })).message, long);
 });
 
 test('someone outside the group gets nothing, and nothing is sent', async () => {

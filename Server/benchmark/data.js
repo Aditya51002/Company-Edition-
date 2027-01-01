@@ -104,9 +104,10 @@ const DAYS = [
 	]],
 ];
 
-export const CHAT = DAYS.flatMap(([day, lines]) => lines.map(([who, text, key], i) => ({
+export const messagesOf = (days) => days.flatMap(([day, lines]) => lines.map(([who, text, key], i) => ({
 	who, text, key, at: new Date(Date.parse(`${day}T09:00:00Z`) + i * 11 * 60_000),
 })));
+export const CHAT = messagesOf(DAYS);
 
 // All confirmed by Asha, in this order. replaces: the key of an earlier one.
 export const DECISIONS = [
