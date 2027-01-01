@@ -112,7 +112,13 @@ _CITED = re.compile(r"sources?\s*#?\s*(\d{1,3}(?:\s*(?:,|and|&)\s*\d{1,3})*)", r
 # shortcut: a plain "Asha: ..." stays, because it is also how people address someone; add it if such lines are taken for quotes.
 _TYPED_LINE = re.compile(r"^([\s>*_~\u2022-]{0,20})((?:\[[^\]]{0,60}\]\s{0,5}){1,3}|\d[\d/., :-]{3,24}(?:[ap]m)?[\s-]{1,5})?([^:\uff1a]{1,200}?)(?=\s{0,5}[:\uff1a])", re.IGNORECASE)
 _WITH_ROLE = re.compile(r"(.+?)[\s*_~]*\([^()]*\)")
-TYPED_NAME = "[name typed by the sender]"
+# Only the app may write this label: typed in a text or a name, it loses its bracket.
+_TYPED_LABEL = re.compile(r"\[(?=\s*name\s+typed\s+by\b)", re.IGNORECASE)
+_BREAKS_LABEL = re.compile(r"[\[\]\u3010\u3011\uff3b\uff3d:\uff1a]")
+
+
+def _without_label(text: str) -> str:
+    return _TYPED_LABEL.sub("&#91;", text)
 
 
 def _key(name: Any) -> str:
@@ -126,6 +132,8 @@ def name_keys(names: Any) -> frozenset[str]:
 def hide_typed_names(text: str, sender: Any, members: frozenset[str]) -> str:
     """The text for the model, without the names of other members typed as if they had spoken. The stored text is never changed."""
     others = members - {_key(sender)}
+    label = f"[name typed by {' '.join(_BREAKS_LABEL.sub(' ', str(sender or '')).split())[:80] or 'User'}]"
+    text = _without_label(text)
 
     def hide(line: str) -> str:
         typed = _TYPED_LINE.match(line)
@@ -136,7 +144,7 @@ def hide_typed_names(text: str, sender: Any, members: frozenset[str]) -> str:
         with_role = _WITH_ROLE.fullmatch(who)
         if not (with_role and with_role[1] in others) and not (stamp and who in others):
             return line
-        return f"{front}{stamp or ''}{TYPED_NAME}{line[typed.end():]}"
+        return f"{front}{stamp or ''}{label}{line[typed.end():]}"
 
     lines = text.splitlines(keepends=True) if others else []
     return "".join(hide(line) for line in lines) if lines else text
@@ -150,7 +158,7 @@ def _hide_in_found(text: str, members: frozenset[str]) -> str:
         known = [block[:len(name)] for name in members if block[:len(name) + 2].casefold() == f"{name}: "]
         sender = max(known, key=len, default=block.partition(": ")[0])
         start = len(sender) + 2
-        blocks.append(block[:start] + hide_typed_names(block[start:], sender, members))
+        blocks.append(_without_label(block[:start]) + hide_typed_names(block[start:], sender, members))
     return "\n".join(blocks)
 
 
@@ -174,7 +182,7 @@ def _when(value: Any, zone: ZoneInfo) -> str:
 
 def _name(msg: dict[str, Any]) -> str:
     # One line: a display name must not be able to start a line of its own.
-    name = " ".join(str(msg.get("senderName") or "").split()) or ("Collix AI" if msg.get("type") == "ai" else "User")
+    name = _without_label(" ".join(str(msg.get("senderName") or "").split())) or ("Collix AI" if msg.get("type") == "ai" else "User")
     role = " ".join(str(msg.get("senderRole") or "").split())
     return f"{name} ({role})" if role else name
 

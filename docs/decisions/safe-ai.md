@@ -24,7 +24,7 @@ User message:
 Any `<` that starts one of these two tags inside the data is replaced by `&lt;`. A new data source gets its own tag, added to that pattern and to the global rule.
 
 **Choices.**
-- A line inside a message that starts like copied chat, "Asha (owner): ...", reaches the AI as "[name typed by the sender]: ..." when Asha is another member of the group. The names come from the database. The stored message, the search index and the screen keep the original. A plain "Asha: ..." stays, because people also write that to address someone.
+- A line inside a message that starts like copied chat, "Asha (owner): ...", reaches the AI as "[name typed by Ravi]: ..." when Ravi sent it and Asha is another member of the group. Nobody can write this label themselves, not in a message and not in their name. The names come from the database. The stored message, the search index and the screen keep the original. A plain "Asha: ..." stays, because people also write that to address someone.
 - Answers never load images. Only http, https and mailto links are clickable, in a new tab.
 - Server faults show one fixed message with a request ID. The log holds the cause, with tokens, keys and the query part of addresses removed.
 - AI errors and refusals go only to the person who asked.
