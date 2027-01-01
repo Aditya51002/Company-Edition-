@@ -7,11 +7,12 @@
 ```json
 { "sourceType": "github_issue", "app": "github", "repo": "tea/web", "number": 3, "title": "Dark mode", "state": "open",
   "url": "https://github.com/tea/web/issues/3", "checkedAt": "2027-01-01T10:00:00.000Z" }
-{ "sourceType": "github_lookup", "app": "github", "repo": "tea/web", "checkedAt": "2027-01-01T10:00:00.000Z" }
+{ "sourceType": "github_lookup", "app": "github", "repo": "tea/web", "url": "https://github.com/tea/web/issues", "checkedAt": "2027-01-01T10:00:00.000Z" }
 ```
 
 - `github_issue`: an issue that was shown to the model and that the answer names as "GitHub issue #3" (also "GitHub issues #3 and #4"). A "#3" alone gives nothing, because it can come from the chat. A number the model made up gives nothing.
 - `github_lookup`: GitHub was read, but the answer names none of the issues shown, for example "there are no open issues". One for the whole answer.
+  Its link leads to the issues of the repo. Lookups saved before it was added have no `url` and are shown without a link.
 - No lookup, or only failed ones: no GitHub source.
 - They have no `n`: the model is told to name an issue by its own number, not by a source number. Older answers have none of these entries and are shown as before.
 
@@ -21,6 +22,7 @@
 
 **An issue number is not a source number.** With the real model an answer said "GitHub issue #4 ... [Source 4]", and source 4 was a chat message about something else. The rule against it was already in the prompt. So the code removes such a label when it has the number of an issue named before it on the same line, and the line speaks of no member and no decision.
 - Trade-off: a correct label can be lost if the line names nobody, and a wrong one stays if it does. The note about chat stays in both cases.
+- A label "[Source github]" is removed too: it names a block of the prompt, not a source.
 
 **The screen.** A block of its own, "From GitHub (repo), as it was when checked". The state stands with the time of the check, never as if it were live. Titles are plain text. The confidence badge is hidden, as for decisions: it measures only the search in chat and files.
 

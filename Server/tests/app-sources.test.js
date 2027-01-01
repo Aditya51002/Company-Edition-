@@ -15,6 +15,7 @@ const AT = '2027-01-01T10:00:00.000Z';
 const REPO = 'tea/web';
 const issue = (number, more = {}) => ({ sourceType: 'github_issue', repo: REPO, number, title: 'Dark mode', state: 'open', checkedAt: AT, ...more });
 const lookup = { sourceType: 'github_lookup', repo: REPO, checkedAt: AT };
+const readyLookup = { ...lookup, app: 'github', url: 'https://github.com/tea/web/issues' };
 const ready = (number, more = {}) => ({ sourceType: 'github_issue', app: 'github', repo: REPO, checkedAt: AT, number, title: 'Dark mode', state: 'open', url: `https://github.com/tea/web/issues/${number}`, ...more });
 
 let app;
@@ -106,7 +107,7 @@ test('another repo, a broken number, state or time give no source', () => {
 		issue(3, { state: 'merged' }), issue(3, { state: undefined }), issue(3, { title: { a: 1 } }), issue(3, { title: undefined }), issue(3, { checkedAt: 'soon' }), issue(3, { checkedAt: undefined }), issue(3, { sourceType: 'github_other' })];
 	for (const source of wrong.slice(0, -1)) assert.deepEqual(checkedGithubSources([source], REPO), [], JSON.stringify(source));
 	assert.deepEqual(checkedGithubSources([issue(3), lookup], undefined), []);
-	assert.deepEqual(checkedGithubSources([issue(3), issue(3, { title: 'again' }), lookup, lookup], REPO), [ready(3), { sourceType: 'github_lookup', app: 'github', repo: REPO, checkedAt: AT }]);
+	assert.deepEqual(checkedGithubSources([issue(3), issue(3, { title: 'again' }), lookup, lookup], REPO), [ready(3), readyLookup]);
 	assert.equal(checkedGithubSources(Array.from({ length: 99 }, (_, i) => issue(i + 1)), REPO).length, 30);
 });
 
@@ -117,6 +118,12 @@ test('a title stays plain text on one line, with a limit', () => {
 	assert.equal(title('a\n\n# b\u0000\tc\u202Ed\u2066e'), 'a # b cde');
 	assert.equal(title('x'.repeat(500)).length, 200);
 	assert.ok(title(`${'x'.repeat(199)}\u{1F375}`).isWellFormed());
+});
+
+test('a lookup links to the issues of the group\'s repo, whatever link comes along', async () => {
+	const t = await team();
+	const data = await answered(t, 'There are no open issues.', [{ ...lookup, url: 'https://evil.test', number: 7, title: 'x' }]);
+	assert.deepEqual(data.sources, [readyLookup]);
 });
 
 test('a group without a repo gets no GitHub source, also when the AI service sends one', async () => {

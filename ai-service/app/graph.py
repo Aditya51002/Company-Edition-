@@ -777,10 +777,16 @@ def _make_llm(state: RagState) -> ChatGroq:
 _ONE_SOURCE = re.compile(r"\s{0,3}[\[\u3010]\s{0,3}source\s{0,3}#?\s{0,3}(\d{1,3})\s{0,3}[\]\u3011]", re.IGNORECASE)
 
 
-def _without_mixed_up_numbers(state: RagState, answer: str) -> str:
+# "[Source github]": the name of the block in the prompt, no source that a reader could open. A link keeps its text.
+_SOURCE_GITHUB = re.compile(r"[^\S\n]{0,3}[\[\u3010]\s{0,3}sources?\s{0,3}:?\s{0,3}<?github>?\s{0,3}[\]\u3011](?!\()", re.IGNORECASE)
+
+
+def _without_wrong_labels(state: RagState, answer: str) -> str:
     """The model sometimes writes "GitHub issue #4 ... [Source 4]", and a chat message that has nothing to do with it would be shown as the source.
     Such a label goes when it follows that issue on the same line and the line speaks of no member and no decision."""
     # shortcut: only a label with one number, and a line that does speak of a member or a decision keeps a wrong one; number the sources in another way if that is seen.
+    if state.get("apps") and _SOURCE_GITHUB.search(answer):
+        answer = _SOURCE_GITHUB.sub("", answer).rstrip()
     if not state.get("github"):
         return answer
     members = state.get("member_names") or frozenset()
@@ -811,7 +817,7 @@ async def generate_node(state: RagState) -> RagState:
         usage = _usage(resp)
         # The rewrite call is part of what this question cost.
         usage = {key: value + (state.get("rewrite_usage") or {}).get(key, 0) for key, value in usage.items()}
-        text = _without_mixed_up_numbers(state, resp.content)
+        text = _without_wrong_labels(state, resp.content)
         answer = (GITHUB_DOWN if _github_failed(state) else "") + text
         return {"answer": answer, "usage": usage, "error": None, **_sources(state, text)}
     except Exception as exc:
@@ -927,7 +933,7 @@ async def stream_rag_ask(initial_state: RagState):
         else:
             raise
 
-    accumulated = _without_mixed_up_numbers(state, accumulated)
+    accumulated = _without_wrong_labels(state, accumulated)
     sources = _sources(state, accumulated)
     yield {
         "event": "complete",
