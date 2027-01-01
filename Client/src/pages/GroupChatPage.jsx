@@ -33,6 +33,8 @@ function GroupChat({ groupId, detailsCollapsed, setDetailsCollapsed }) {
   const safetyTimeoutRef = useRef(null);
 
   const [aiLoading, setAiLoading] = useState(false);
+  const [checkingGithub, setCheckingGithub] = useState(false);
+  const askedIdRef = useRef(null); // the question this tab is waiting for
 
   const [isDocumentsModalOpen, setIsDocumentsModalOpen] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -67,6 +69,7 @@ function GroupChat({ groupId, detailsCollapsed, setDetailsCollapsed }) {
   const handleAskAi = async (questionText, clientMessageId) => {
     if (!groupId || !questionText) return false;
     setAiLoading(true);
+    askedIdRef.current = clientMessageId;
 
     try {
       const data = await aiApi.ask({ groupId, question: questionText, clientMessageId });
@@ -101,6 +104,8 @@ function GroupChat({ groupId, detailsCollapsed, setDetailsCollapsed }) {
       }
       return false;
     } finally {
+      askedIdRef.current = null;
+      setCheckingGithub(false);
       setAiLoading(false);
     }
   };
@@ -147,6 +152,20 @@ function GroupChat({ groupId, detailsCollapsed, setDetailsCollapsed }) {
       socket.emit('group:leave', { groupId });
     };
   }, [socket, groupId, isConnected, appendMessage, reloadDecisions]);
+
+  // Shown only while a lookup runs. After a lost connection its end could be missed, so it goes then too.
+  useEffect(() => {
+    if (!socket || !isConnected) return undefined;
+    const handleThinking = (payload) => {
+      if (!askedIdRef.current || payload?.clientMessageId !== askedIdRef.current) return;
+      setCheckingGithub(payload.phase === 'checking_github');
+    };
+    socket.on('ai:thinking', handleThinking);
+    return () => {
+      socket.off('ai:thinking', handleThinking);
+      setCheckingGithub(false);
+    };
+  }, [socket, isConnected]);
 
   // Removed from this group, or the group was archived: leave the page.
   useEffect(() => {
@@ -400,9 +419,9 @@ function GroupChat({ groupId, detailsCollapsed, setDetailsCollapsed }) {
 
             {aiLoading && (
               <div className="shrink-0 px-3 pb-1">
-                <div className="flex items-center gap-2 rounded-sm border border-aiPurple/50 bg-[#12101b] px-3 py-1.5 text-xs text-aiPurple font-bold">
+                <div role="status" className="flex items-center gap-2 rounded-sm border border-aiPurple/50 bg-[#12101b] px-3 py-1.5 text-xs text-aiPurple font-bold">
                   <div className="h-3 w-3 animate-spin rounded-full border-2 border-aiPurple border-t-transparent" />
-                  <span>🤖 Collix AI is analyzing knowledge base & writing answer...</span>
+                  <span>{checkingGithub && aiEnabled !== false ? 'Checking GitHub...' : '🤖 Collix AI is analyzing knowledge base & writing answer...'}</span>
                 </div>
               </div>
             )}
