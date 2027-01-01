@@ -1,5 +1,6 @@
 import aiOrchestrator from '../services/rag/aiOrchestrator.service.js';
 import asyncHandler from '../utils/asyncHandler.js';
+import { announceAiThinking } from '../socket/realtime.js';
 import { validateAiAskBody } from '../validators/ai.validator.js';
 import { success } from '../utils/response.js';
 
@@ -15,6 +16,9 @@ export const askAi = asyncHandler(async (req, res) => {
 		clientMessageId,
 		timeZone,
 		author: req.user,
+		onEvent: ({ event, data }) => {
+			if (event === 'ai:thinking') announceAiThinking(req.user._id, data);
+		},
 	});
 
 	return success(res, {

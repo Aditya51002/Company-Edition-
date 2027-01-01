@@ -11,6 +11,8 @@
 - Confidence uses the best matches of documents and chat. HIGH from 0.60, MEDIUM from 0.45.
 - A source opens in a window with the five messages before and after it, so an old one needs one request and the chat keeps its place. The server checks company and group membership on each opening. Everything else that points at a message calls the same `openMessage(groupId, messageId)`.
 
+**GitHub.** What was read there has its own block and its own source shape, see [app-sources.md](app-sources.md).
+
 **Trade-offs.** The label can appear on an answer that did not use the chat. One label too many is better than one missing. An answer that cites a file and also used recent chat without citing it has no label: the app sees citations, not what the model read. What a source shows is copied when the answer is written.
 
 **Revisit when** messages can be edited or deleted: load source text when it is shown instead.

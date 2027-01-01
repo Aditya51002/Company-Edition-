@@ -38,7 +38,7 @@ The code counts the planning request and trims the second prompt to what is left
 
 **Limits we know.**
 - The limit of 8,000 tokens is for the whole Groq account: two people asking in the same minute can still be refused.
-- Issues are not yet listed as sources below an answer, and the note "Based on chat messages" can appear below an answer that rests on an issue.
+- The planning model decides whether to look anything up, and it can decide wrongly: the same question can get a lookup one time and none the next. An answer without a lookup shows no GitHub source.
 - An answer already given stays in the chat after the repo is removed, and so does what it says about an issue.
 - Comments of an issue and pull requests are not read.
 

@@ -530,14 +530,15 @@ def _from_github(text: str, members: frozenset[str]) -> str:
     return _SAYS_SOURCE.sub(r"\1 no.", _quoted(hide_typed_names(text, "a GitHub user", members)))
 
 
-def _format_github(results: list[dict[str, Any]], checked: str, zone: ZoneInfo, members: frozenset[str]) -> str:
-    """The issues on lines of their own, every text from GitHub in quotes on one line, within GITHUB_TOKENS."""
+def _format_github(results: list[dict[str, Any]], checked: str, zone: ZoneInfo, members: frozenset[str]) -> tuple[str, dict[int, dict[str, Any]]]:
+    """The issues on lines of their own, every text from GitHub in quotes on one line, within GITHUB_TOKENS. And the issues that are in it, by number."""
     shown = [r for r in results if not r.get("failed")]
     if not shown:
-        return ""
+        return "", {}
     head = f"Issues of the group's GitHub repo, looked up by the app on {_when(checked, zone)}:\n<github>"
     room = GITHUB_TOKENS - count_tokens(head) - 120  # for the lines that say what was left out
     lines, notes = [], []
+    listed: dict[int, dict[str, Any]] = {}
 
     def line(issue: dict[str, Any]) -> str:
         labels = f", labels {_from_github(', '.join(issue['labels'])[:80], members)}" if issue["labels"] else ""
@@ -565,18 +566,52 @@ def _format_github(results: list[dict[str, Any]], checked: str, zone: ZoneInfo, 
         while count_tokens(_from_github(body, members)) > limit:
             body = body[:len(body) * 3 // 4]
         cut = " (the rest of this text was left out)" if issue["body_cut"] or len(body) < len(issue["body"]) else ""
-        if not add(f"{line(issue)}\nIts text: {_from_github(body, members) if body else 'none'}{cut}"):
+        if add(f"{line(issue)}\nIts text: {_from_github(body, members) if body else 'none'}{cut}"):
+            listed[number] = issue
+        else:
             notes.append(f"Issue #{number} was left out.")
     for result in (r for r in shown if r["action"] != GET):
         kind = "" if result["state"] == "all" else f"{result['state']} "
         issues, count = result["issues"], 0
         add(f"The newest {kind}issues:" if issues else f"The repo has no {kind}issues.")
         while count < len(issues) and add(line(issues[count])):
+            listed.setdefault(issues[count]["number"], issues[count])
             count += 1
         if count < len(issues) or result["more"]:
             notes.append(f"Only the newest {count} {kind}issues are shown, there are more. Say so if it matters for the answer.")
     # Said by the app, so outside the block.
-    return "\n".join([head, *lines, "</github>", *notes])
+    return "\n".join([head, *lines, "</github>", *notes]), listed
+
+
+# "GitHub issue #3", "GitHub issues #3, #4 and #5", "GitHub issue **#3**", "GitHub issues 3 and 4". A "#3" alone can come from the chat.
+_MARKS = r"[^\S\n]{0,3}[*_`\[(]{0,3}"
+_AND = r"[*_`\])]{0,3}(?:[^\S\n]{0,3}\([^()\n]{0,200}\))?[^\S\n]{0,3}(?:,|&|/|and\b|or\b|,[^\S\n]{0,3}(?:and|or)\b)" + _MARKS
+_NAMED_ISSUES = re.compile(
+    rf"\bgithub(?:[^\S\n]|-){{1,3}}issues?{_MARKS}(#\d{{1,9}}(?!\d)(?:{_AND}#\d{{1,9}}(?!\d))*)"
+    rf"|\bgithub(?:[^\S\n]|-){{1,3}}issue[^\S\n]{{1,3}}(\d{{1,9}})(?!\d)"
+    rf"|\bgithub(?:[^\S\n]|-){{1,3}}issues[^\S\n]{{1,3}}(\d{{1,9}}(?!\d)(?:{_AND}\d{{1,9}}(?!\d))*)",
+    re.IGNORECASE,
+)
+
+
+def named_issues(answer: str) -> list[int]:
+    """In the order of the answer, each once."""
+    # What stands between brackets in a list, such as a title, is not another number.
+    lists = [re.sub(r"\([^()]*\)", "", match[match.lastindex]) for match in _NAMED_ISSUES.finditer(answer)]
+    return list(dict.fromkeys(int(number) for text in lists for number in re.findall(r"\d+", text)))
+
+
+def github_sources(state: RagState, answer: str) -> list[dict[str, Any]]:
+    """The issues the answer names, as GitHub gave them. A number that was not shown to the model gives none.
+    If it names none, one entry for the lookup itself. The backend checks all of it again and adds the link."""
+    results = state.get("github") or []
+    if all(result.get("failed") for result in results):
+        return []
+    _, listed = _format_github(results, state["github_checked"], _zone(None), state.get("member_names") or frozenset())
+    common = {"repo": state["apps"].repo, "checkedAt": state["github_checked"]}
+    issues = [{"sourceType": "github_issue", **common, "number": n, "title": listed[n]["title"][:200], "state": listed[n]["state"]}
+              for n in named_issues(answer) if n in listed]
+    return issues or [{"sourceType": "github_lookup", **common}]
 
 
 GITHUB_RULES = """Rules for <github>:
@@ -595,7 +630,7 @@ def _github_parts(state: RagState, zone: ZoneInfo, members: frozenset[str]) -> t
     if state.get("apps") and state.get("plan") is None:
         return "", GITHUB_UNCHECKED
     results = state.get("github") or []
-    text = _format_github(results, state.get("github_checked", ""), zone, members)
+    text, _ = _format_github(results, state.get("github_checked", ""), zone, members)
     rules = [GITHUB_RULES] if text else []
     if _github_failed(state):
         rules.append(GITHUB_MISSING.format(what="a part of the GitHub issues" if text else "the GitHub issues"))
@@ -722,9 +757,30 @@ def _make_llm(state: RagState) -> ChatGroq:
     )
 
 
+_ONE_SOURCE = re.compile(r"\s{0,3}[\[\u3010]\s{0,3}source\s{0,3}#?\s{0,3}(\d{1,3})\s{0,3}[\]\u3011]", re.IGNORECASE)
+
+
+def _without_mixed_up_numbers(state: RagState, answer: str) -> str:
+    """The model sometimes writes "GitHub issue #4 ... [Source 4]", and a chat message that has nothing to do with it would be shown as the source.
+    Such a label goes when it follows that issue on the same line and the line speaks of no member and no decision."""
+    # shortcut: only a label with one number, and a line that does speak of a member or a decision keeps a wrong one; number the sources in another way if that is seen.
+    if not state.get("github"):
+        return answer
+    members = state.get("member_names") or frozenset()
+    _, listed = _format_github(state["github"], state["github_checked"], _zone(None), members)
+    people = {name.split()[0] for name in members}
+
+    def clean(line: str) -> str:
+        if re.search(r"\bdeci(?:de|sion)", line, re.IGNORECASE) or people & set(re.findall(r"\w+", line.casefold())):
+            return line
+        return _ONE_SOURCE.sub(lambda m: "" if int(m[1]) in listed and int(m[1]) in named_issues(line[:m.start()]) else m[0], line)
+
+    return "\n".join(map(clean, answer.split("\n")))
+
+
 def _sources(state: RagState, answer: str) -> RagState:
     chunks = state.get("shown_chunks", [])
-    citations = build_citations(state.get("shown_decisions") or [], chunks, state.get("shown_messages", []), answer)
+    citations = build_citations(state.get("shown_decisions") or [], chunks, state.get("shown_messages", []), answer) + github_sources(state, answer)
     return {"citations": citations, "confidence": compute_confidence(chunks)}
 
 
@@ -738,8 +794,9 @@ async def generate_node(state: RagState) -> RagState:
         usage = _usage(resp)
         # The rewrite call is part of what this question cost.
         usage = {key: value + (state.get("rewrite_usage") or {}).get(key, 0) for key, value in usage.items()}
-        answer = (GITHUB_DOWN if _github_failed(state) else "") + resp.content
-        return {"answer": answer, "usage": usage, "error": None, **_sources(state, resp.content)}
+        text = _without_mixed_up_numbers(state, resp.content)
+        answer = (GITHUB_DOWN if _github_failed(state) else "") + text
+        return {"answer": answer, "usage": usage, "error": None, **_sources(state, text)}
     except Exception as exc:
         if is_prompt_too_large(exc) and state.get("retry_attempts", 0) == 0 and not state.get("apps"):
             return {"error": "PROMPT_TOO_LARGE"}
@@ -799,10 +856,24 @@ def compute_confidence(chunks: list[dict[str, Any]]) -> dict[str, Any]:
     return {"level": level, "score": score}
 
 
+async def answer_with_progress(initial_state: RagState):
+    """The same answer as rag_graph gives, with events for what is happening. No text before it is complete."""
+    state: RagState = {**initial_state}
+    async for update in rag_graph.astream(initial_state, stream_mode="updates"):
+        for node, changes in update.items():
+            state = {**state, **(changes or {})}
+            if state.get("plan") and node in ("rewrite", "apps"):
+                yield {"event": "thinking", "data": {"phase": "checking_github" if node == "rewrite" else "retrieving_context"}}
+    yield {"event": "complete", "data": state}
+
+
 async def stream_rag_ask(initial_state: RagState):
     yield {"event": "thinking", "data": {"phase": "retrieving_context"}}
     state: RagState = {**initial_state, **await rewrite_node(initial_state)}
-    state = {**state, **await apps_node(state)}
+    if state.get("plan"):
+        yield {"event": "thinking", "data": {"phase": "checking_github"}}
+        state = {**state, **await apps_node(state)}
+        yield {"event": "thinking", "data": {"phase": "retrieving_context"}}
     # The search and the question's embedding are blocking calls: keep them off the event loop.
     state = {**state, **await asyncio.to_thread(retrieve_node, state)}
     prompt_state = build_prompt_node(state)
@@ -839,6 +910,7 @@ async def stream_rag_ask(initial_state: RagState):
         else:
             raise
 
+    accumulated = _without_mixed_up_numbers(state, accumulated)
     sources = _sources(state, accumulated)
     yield {
         "event": "complete",

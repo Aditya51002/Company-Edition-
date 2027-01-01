@@ -17,6 +17,11 @@ export function announceAiSetting(orgId, enabled) {
 	getIO()?.to(`org:${orgId}`).emit(SOCKET_EVENTS.AI_SETTING, { enabled });
 }
 
+// To the person who asked, in all their tabs. Each tab knows its own question by clientMessageId.
+export function announceAiThinking(userId, data) {
+	getIO()?.to(`user:${userId}`).emit(SOCKET_EVENTS.AI_THINKING, data);
+}
+
 // To the people who may confirm decisions now, each by their own room: the group's room has members in it.
 export async function announceDecisionOffer({ orgId, groupId, messageId, offered }) {
 	const io = getIO();
