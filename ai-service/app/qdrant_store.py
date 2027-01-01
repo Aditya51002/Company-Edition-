@@ -372,20 +372,22 @@ def _is_message() -> models.FieldCondition:
     return models.FieldCondition(key=SOURCE_FIELD, match=models.MatchValue(value="message"))
 
 
-def upsert_messages(*, org_id: str, group_id: str, items: list[dict[str, Any]], embeddings: list[list[float]], ai_run: int = 0) -> None:
+def upsert_messages(*, org_id: str, group_id: str, items: list[dict[str, Any]], embeddings: list[list[float]], alone: list[list[float]], ai_run: int = 0) -> None:
+    """Two entries for each message: embedded with its neighbours, and alone. Both carry the same payload and are written in one call."""
     if not org_id or not group_id:
         raise ValueError("org_id and group_id are required for vector insertion")
-    if len(items) != len(embeddings):
+    if not len(items) == len(embeddings) == len(alone):
         raise ValueError("Message and embedding counts do not match")
     _, _, collection_name = _require_qdrant_settings()
     points = [
         models.PointStruct(
-            # One point per message: indexing it again replaces it.
-            id=str(uuid.uuid5(uuid.NAMESPACE_URL, f"collix:message:{org_id}:{group_id}:{item['messageId']}")),
+            # Fixed for each message and kind: indexing it again replaces both.
+            id=str(uuid.uuid5(uuid.NAMESPACE_URL, f"collix:{kind}:{org_id}:{group_id}:{item['messageId']}")),
             vector=_validate_vector(vector),
             payload={**item, "orgId": str(org_id), "groupId": str(group_id), "sourceType": "message"},
         )
-        for item, vector in zip(items, embeddings)
+        for kind, vectors in (("message", embeddings), ("message-alone", alone))
+        for item, vector in zip(items, vectors)
     ]
     try:
         with _writing(org_id, ai_run):
@@ -427,5 +429,10 @@ def search_group_chunks(
 def search_group_messages(
     *, org_id: str, group_id: str, query_vector: list[float], limit: int, score_threshold: float
 ) -> list[dict[str, Any]]:
+    """The best `limit` different messages. One found through both of its entries counts once, with the better score."""
     scoped = _tenant_document_filter(org_id, group_id)
-    return _search(models.Filter(must=[*scoped.must, _is_message()]), query_vector, limit, score_threshold)
+    entries = _search(models.Filter(must=[*scoped.must, _is_message()]), query_vector, 2 * limit, score_threshold)
+    best: dict[Any, dict[str, Any]] = {}
+    for entry in entries:  # best first
+        best.setdefault(entry["payload"].get("messageId"), entry)
+    return list(best.values())[:limit]

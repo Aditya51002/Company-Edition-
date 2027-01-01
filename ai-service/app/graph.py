@@ -344,14 +344,68 @@ async def rewrite_node(state: RagState) -> RagState:
     return {"search_query": rewritten or question, "rewrite_usage": _usage(response)}
 
 
-def _without_seen(text: str, ids: list[str], seen: set[str]) -> tuple[str, list[str]]:
-    """Drops whole messages already shown to the model, and remembers the rest. Part of one is never dropped: its other lines would read as someone else's."""
-    blocks = _NEXT_MESSAGE.split(text)
-    if len(ids) != len(blocks):  # indexed before the ids were kept
-        ids = [""] * len(blocks)
-    kept = [(block, message_id) for block, message_id in zip(blocks, ids) if block not in seen]
-    seen.update(block for block, _ in kept)
-    return "\n".join(block for block, _ in kept), [message_id for _, message_id in kept if message_id]
+# Results from the same part of the chat become one, up to this size. About 500 tokens.
+MERGED_CHARS = 2000
+
+
+def _merge(first: dict[str, str], second: dict[str, str]) -> dict[str, str]:
+    """Two stretches of one chat that share a message, in the order of the chat. Each maps a message id to its lines."""
+    order = list(first)
+    at = order.index(next(key for key in second if key in first))  # what comes before it goes in front
+    for key in second:
+        if key in first:
+            at = order.index(key) + 1
+        else:
+            order.insert(at, key)
+            at += 1
+    # A neighbour is cut short, the message itself is not: keep the longer one.
+    return {key: max(first.get(key, ""), second.get(key, ""), key=len) for key in order}
+
+
+def chat_places(found: list[dict[str, Any]], recent: list[dict[str, Any]], limit: int) -> list[dict[str, Any]]:
+    """The search results as at most `limit` stretches of chat, from different parts of it as far as possible."""
+    recent_ids = {m.get("messageId") for m in recent} - {None, ""}
+    # Written as the index stores them, a neighbour being cut short there.
+    known = recent_ids | {chat_line(m.get("senderName"), text) for m in recent
+                          for text in (str(m.get("message", "")), str(m.get("message", ""))[:NEIGHBOUR_CHARS])}
+    places: list[dict[str, Any]] = []
+    leftover: list[dict[str, Any]] = []  # from a part that is full already: only if places stay free
+    for result in found:  # best first
+        meta = result["payload"]
+        if meta.get("messageId") in recent_ids:
+            continue
+        blocks = _NEXT_MESSAGE.split(meta.get("content") or "")
+        ids = meta.get("messageIds") or []
+        if len(ids) != len(blocks):  # indexed before the ids were kept
+            ids = [""] * len(blocks)
+        # Whole messages only: part of one would read as someone else's. Without an id, its text tells it apart.
+        place = {"metadata": meta, "score": result["score"], "ids": set(ids) - {""},
+                 "lines": {message_id or block: block for message_id, block in zip(ids, blocks) if block and (message_id or block) not in known}}
+        if not place["lines"]:
+            continue
+        same_part = [other for other in places if place["ids"] & place["lines"].keys() & other["lines"].keys()]
+        for other in same_part:
+            lines = _merge(other["lines"], place["lines"])
+            if sum(map(len, lines.values())) <= MERGED_CHARS:
+                places.remove(other)
+                best = max(other, place, key=lambda p: p["score"])
+                place = {**best, "lines": lines, "ids": other["ids"] | place["ids"]}
+                same_part = []
+        (leftover if same_part else places).append(place)
+
+    chosen, shown = [], {}
+    for place in [*sorted(places, key=lambda p: p["score"], reverse=True), *leftover]:
+        # Nothing twice, except a message that was cut short before.
+        lines = {key: block for key, block in place["lines"].items() if len(shown.get(key, "")) < len(block)}
+        if not lines:
+            continue
+        shown.update(lines)
+        meta = place["metadata"]
+        chosen.append({"text": "\n".join(lines.values()), "metadata": meta, "score": place["score"],
+                       "messageIds": [key for key in lines if key in place["ids"]] or [meta.get("messageId")]})
+        if len(chosen) == limit:
+            break
+    return chosen
 
 
 def retrieve_node(state: RagState) -> RagState:
@@ -364,26 +418,11 @@ def retrieve_node(state: RagState) -> RagState:
     documents = search_group_chunks(**scope, score_threshold=state.get("similarity_threshold", settings.ai_similarity_threshold))
     found = search_group_messages(**scope, score_threshold=state.get("message_threshold", settings.ai_message_similarity_threshold))
 
-    shown = {m.get("messageId") for m in recent}
-    # Written as the index stores them, a neighbour being cut short there.
-    seen = {chat_line(m.get("senderName"), text) for m in recent
-            for text in (str(m.get("message", "")), str(m.get("message", ""))[:NEIGHBOUR_CHARS])}
-    past = []
-    for result in found:
-        meta = result["payload"]
-        if meta.get("messageId") in shown:
-            continue
-        text, ids = _without_seen(meta.get("content") or "", meta.get("messageIds") or [], seen)
-        if text:
-            past.append({"text": text, "metadata": meta, "score": result["score"], "messageIds": ids or [meta.get("messageId")]})
-        if len(past) == chunk_limit:
-            break
-
     chunks = [{"text": (result["payload"].get("content") or "").strip(), "metadata": result["payload"], "score": result["score"]}
               for result in documents[:chunk_limit]]
     # Best first, so trimming to the token budget drops the weakest.
     return {
-        "chunks": sorted([*chunks, *past], key=lambda c: c["score"], reverse=True),
+        "chunks": sorted([*chunks, *chat_places(found, recent, chunk_limit)], key=lambda c: c["score"], reverse=True),
         "shown_decisions": choose_decisions(state, query_vector),
     }
 

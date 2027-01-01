@@ -34,13 +34,15 @@ def _line(entry: dict) -> str:
 
 
 def _index(org_id: str, group_id: str, messages: list[dict], ai_run: int) -> None:
-    items, texts = [], []
+    items, windows, alone = [], [], []
     for message in messages:
         before = [_line({**n, "text": n["text"][:NEIGHBOUR_CHARS]}) for n in message["before"]]
         after = [_line({**n, "text": n["text"][:NEIGHBOUR_CHARS]}) for n in message["after"]]
         own = _line(message)
         # Stored in the order it was said; embedded with the message itself first.
-        texts.append("\n".join([own, *before, *after]))
+        windows.append("\n".join([own, *before, *after]))
+        # Neighbours about something else water down what a message says, so it is also found by its own words.
+        alone.append(own)
         items.append({
             "messageId": message["messageId"],
             "senderName": message["senderName"],
@@ -50,7 +52,8 @@ def _index(org_id: str, group_id: str, messages: list[dict], ai_run: int) -> Non
             # In the order of the lines above, so each can be shown as a source under its real sender.
             "messageIds": [*(n.get("messageId", "") for n in message["before"]), message["messageId"], *(n.get("messageId", "") for n in message["after"])],
         })
-    upsert_messages(org_id=org_id, group_id=group_id, items=items, embeddings=_embed(texts), ai_run=ai_run)
+    vectors = _embed(windows + alone)
+    upsert_messages(org_id=org_id, group_id=group_id, items=items, embeddings=vectors[:len(items)], alone=vectors[len(items):], ai_run=ai_run)
 
 
 async def index_messages(org_id: str, group_id: str, messages: list[dict], ai_run: int = 0) -> int:
