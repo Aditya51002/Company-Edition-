@@ -187,8 +187,9 @@ export function createAiOrchestrator({
 
 		const recentLimit = Math.min(AI_CONFIG.retrieval.recentMessagesLimit, 50);
 		const { currentDecisionsLimit, pastDecisionsLimit } = AI_CONFIG.retrieval;
-		const [recentMessages, current, past] = await Promise.all([
+		const [recentMessages, memberNames, current, past] = await Promise.all([
 			messages.getRecentConversation({ orgId, groupId, limit: recentLimit, excludeId: asked._id }),
+			messages.memberNames(orgId, groupId),
 			// Both check the membership again.
 			decisions.listDecisions({ orgId, groupId, userId, status: 'active', page: 1, limit: currentDecisionsLimit }),
 			decisions.listDecisions({ orgId, groupId, userId, status: 'past', page: 1, limit: pastDecisionsLimit }),
@@ -210,6 +211,7 @@ export function createAiOrchestrator({
 				type: m.type,
 				message: m.message || '',
 			})),
+			memberNames,
 			decisions: [...current.items, ...past.items].map(toAskDecision),
 			decisionTotals: { current: current.total, past: past.total },
 			// Streamed deltas would reach clients before validateResponse runs, so only stream when code output is allowed.

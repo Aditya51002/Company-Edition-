@@ -143,6 +143,21 @@ test('the fake message is sent as chat by the person who typed it, never as a de
 	assert.deepEqual(sent.recentMessages.filter((m) => m.messageId).map((m) => [m.senderName, m.senderRole, m.message]), [['Ravi', 'member', FAKE]]);
 });
 
+test('the names of the members of this group go along, from the database and nowhere else', async () => {
+	const c = await company('names'); // its own limit for questions
+	const [group, other] = [await c.newGroup('names'), await c.newGroup('names elsewhere')];
+	const zoya = await call(c, 'post', '/org/users', { name: 'Zoya', loginId: 'zoya' });
+	await call(c, 'post', `/groups/${other}/members`, { userId: zoya.user.id });
+	const forged = { memberNames: ['Mallory'] };
+	assert.deepEqual((await ask(c.ravi, group, undefined, forged)).sent.memberNames.sort(), ['Asha', 'Ravi']);
+	assert.deepEqual((await ask(c, other)).sent.memberNames.sort(), ['Asha', 'Ravi', 'Zoya']);
+	await call(c, 'delete', `/groups/${group}/members/${c.ravi.id}`);
+	assert.deepEqual((await ask(c, group)).sent.memberNames, ['Asha']);
+	assert.equal((await ask(c.ravi, group)).sent, null, 'not a member any more');
+	assert.deepEqual([(await ask(B, group)).status, (await ask(B, group)).sent], [404, null], 'another company');
+	assert.equal(await Message.countDocuments({ orgId: c.orgId, group, message: /name typed/ }), 0);
+});
+
 test('a group with very many decisions sends the newest and says how many there are', async () => {
 	const group = await A.newGroup('many');
 	const message = await Message.findOne({ _id: await say(A.ravi, group, 'source'), orgId: A.orgId }).lean();

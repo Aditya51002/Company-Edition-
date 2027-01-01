@@ -57,6 +57,7 @@ describe('socket ai:ask', () => {
 			decisions: { listDecisions: async () => ({ items: [], total: 0 }) },
 			messages: {
 				requireMembership: async () => {},
+				memberNames: async () => [],
 				createUserMessage: async (args) => ({ _id: new mongoose.Types.ObjectId(), createdAt: new Date(), ...args }),
 				getRecentConversation: async () => [],
 				createSystemMessage: async (args) => ({ _id: new mongoose.Types.ObjectId(), createdAt: new Date(), ...args }),

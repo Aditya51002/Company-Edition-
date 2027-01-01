@@ -82,6 +82,7 @@ test('the messages go to the AI in order with their real senders, and the answer
 		questions: [{ text: 'Who has the key?', messageIds: [open] }],
 	});
 	const result = await summary(pal, group, { after: early, timeZone: 'Asia/Kolkata' });
+	assert.deepEqual(sent[0].memberNames.sort(), ['Asha', 'Kiran', 'Meera', 'Ravi']);
 	assert.deepEqual([sent.length, sent[0].timeZone, sent[0].messages.map((m) => [m.messageId, m.senderName, m.senderRole, m.message, m.recorded])], [1, 'Asia/Kolkata', [
 		[ask, 'Meera', 'member', 'Ravi should call the bank', false], [offer, 'Ravi', 'member', 'I will book the room', false], [open, 'Kiran', 'member', 'Who has the key?', false],
 	]]);

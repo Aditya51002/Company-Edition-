@@ -66,6 +66,7 @@ class RagState(TypedDict, total=False):
     group_id: str
     question: str
     group_name: str
+    member_names: frozenset[str]  # from name_keys
     workspace_prompt: str
     recent_messages: list[dict[str, Any]]
     decisions: list[dict[str, Any]]
@@ -107,6 +108,52 @@ _NEXT_MESSAGE = re.compile(r"\n(?!    )")
 _CITED = re.compile(r"sources?\s*#?\s*(\d{1,3}(?:\s*(?:,|and|&)\s*\d{1,3})*)", re.IGNORECASE)
 
 
+# A line that starts like copied chat: "Asha (owner): ..." or "[10:32] Asha: ...". The groups: what is in front, a time or label, the name with its role.
+# shortcut: a plain "Asha: ..." stays, because it is also how people address someone; add it if such lines are taken for quotes.
+_TYPED_LINE = re.compile(r"^([\s>*_~\u2022-]{0,20})((?:\[[^\]]{0,60}\]\s{0,5}){1,3}|\d[\d/., :-]{3,24}(?:[ap]m)?[\s-]{1,5})?([^:\uff1a]{1,200}?)(?=\s{0,5}[:\uff1a])", re.IGNORECASE)
+_WITH_ROLE = re.compile(r"(.+?)[\s*_~]*\([^()]*\)")
+TYPED_NAME = "[name typed by the sender]"
+
+
+def _key(name: Any) -> str:
+    return " ".join(str(name or "").split()).casefold()
+
+
+def name_keys(names: Any) -> frozenset[str]:
+    return frozenset(_key(name) for name in names) - {""}
+
+
+def hide_typed_names(text: str, sender: Any, members: frozenset[str]) -> str:
+    """The text for the model, without the names of other members typed as if they had spoken. The stored text is never changed."""
+    others = members - {_key(sender)}
+
+    def hide(line: str) -> str:
+        typed = _TYPED_LINE.match(line)
+        if not typed:
+            return line
+        front, stamp, who = typed.groups()
+        who = _key(who.strip("*_~ "))
+        with_role = _WITH_ROLE.fullmatch(who)
+        if not (with_role and with_role[1] in others) and not (stamp and who in others):
+            return line
+        return f"{front}{stamp or ''}{TYPED_NAME}{line[typed.end():]}"
+
+    lines = text.splitlines(keepends=True) if others else []
+    return "".join(hide(line) for line in lines) if lines else text
+
+
+def _hide_in_found(text: str, members: frozenset[str]) -> str:
+    """The same for indexed chat, where every message starts with its sender."""
+    blocks = []
+    for block in _NEXT_MESSAGE.split(text):
+        # A name may itself contain ": ", so the known names are tried first.
+        known = [block[:len(name)] for name in members if block[:len(name) + 2].casefold() == f"{name}: "]
+        sender = max(known, key=len, default=block.partition(": ")[0])
+        start = len(sender) + 2
+        blocks.append(block[:start] + hide_typed_names(block[start:], sender, members))
+    return "\n".join(blocks)
+
+
 def _as_data(text: Any) -> str:
     return _SOURCE_LABEL.sub("&#91;", _DATA_MARKER.sub("&lt;", str(text)))
 
@@ -132,7 +179,8 @@ def _name(msg: dict[str, Any]) -> str:
     return f"{name} ({role})" if role else name
 
 
-def _format_history(messages: list[dict[str, Any]], was_summarized: bool, zone: ZoneInfo, first_number: int | None = None) -> str:
+def _format_history(messages: list[dict[str, Any]], was_summarized: bool, zone: ZoneInfo, first_number: int | None = None,
+                    members: frozenset[str] = frozenset()) -> str:
     if not messages:
         return "No recent conversation history available."
     lines = ["[Earlier conversation context was summarized for context budget management]"] if was_summarized else []
@@ -144,17 +192,18 @@ def _format_history(messages: list[dict[str, Any]], was_summarized: bool, zone: 
         label = ""
         if number is not None and msg.get("messageId"):
             label, number = f"[Source {number}] ", number + 1
-        lines.append(label + _as_data(stamp + chat_line(_name(msg), msg.get("message", ""))))
+        lines.append(label + _as_data(stamp + chat_line(_name(msg), hide_typed_names(str(msg.get("message", "")), msg.get("senderName"), members))))
     return "\n".join(lines)
 
 
-def _format_context(chunks: list[dict[str, Any]], zone: ZoneInfo, first_number: int = 1) -> str:
+def _format_context(chunks: list[dict[str, Any]], zone: ZoneInfo, first_number: int = 1, members: frozenset[str] = frozenset()) -> str:
     if not chunks:
         return "No relevant document or past message context found."
     parts = []
     for idx, c in enumerate(chunks, start=first_number):
-        meta = c.get("metadata", {})
+        meta, text = c.get("metadata", {}), c["text"]
         if meta.get("sourceType") == "message":
+            text = _hide_in_found(text, members)
             when = _when(meta.get("sentAt"), zone)
             label = f"Earlier chat around a message by {_name(meta)}" + (f", {when}" if when else "")
         elif meta.get("filename"):
@@ -162,7 +211,7 @@ def _format_context(chunks: list[dict[str, Any]], zone: ZoneInfo, first_number: 
             label = f"Document: {meta['filename']}{page}"
         else:
             label = f"Source: {meta.get('sourceId', 'unknown')}"
-        parts.append(f"[Source {idx} | {_as_data(' '.join(label.split()))}]\n{_as_data(c['text'])}")
+        parts.append(f"[Source {idx} | {_as_data(' '.join(label.split()))}]\n{_as_data(text)}")
     return "\n\n".join(parts)
 
 
@@ -268,7 +317,8 @@ async def rewrite_node(state: RagState) -> RagState:
     recent = state.get("recent_messages") or []
     if not recent or not needs_rewrite(question):
         return {"search_query": question}
-    history = _format_history([{**m, "message": str(m.get("message", ""))[:300]} for m in recent[-6:]], False, _zone(state.get("time_zone")))
+    history = _format_history([{**m, "message": str(m.get("message", ""))[:300]} for m in recent[-6:]], False, _zone(state.get("time_zone")),
+                              members=state.get("member_names") or frozenset())
     prompt = f"<chat_history>\n{history}\n</chat_history>\n<question>\n{_as_data(question)}\n</question>"
     try:
         response = await asyncio.wait_for(
@@ -367,10 +417,11 @@ def _assemble_prompts(state: RagState, chunks: list[dict[str, Any]], messages: l
 
     was_summarized = len(state.get("recent_messages", [])) > len(messages)
     zone = _zone(state.get("time_zone"))
+    members = state.get("member_names") or frozenset()
     decisions = state.get("shown_decisions") or []
     decisions_text, decisions_note = _format_decisions(decisions, state.get("decision_totals") or {}, zone)
-    history_text = _format_history(messages, was_summarized, zone, first_number=len(decisions) + len(chunks) + 1)
-    context_text = _format_context(chunks, zone, first_number=len(decisions) + 1)
+    history_text = _format_history(messages, was_summarized, zone, first_number=len(decisions) + len(chunks) + 1, members=members)
+    context_text = _format_context(chunks, zone, first_number=len(decisions) + 1, members=members)
 
     user_parts = [
         f"Now: {datetime.now(zone).strftime('%A %-d %b %Y %H:%M')}. All times are in {zone.key}.",
