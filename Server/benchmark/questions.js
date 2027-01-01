@@ -1,9 +1,10 @@
 // The 25 questions and what counts as a right answer. Written before the first run and not changed after it.
 // must: every pattern has to appear. never: must not be said, see score.js for quotes and denials.
 // source: the answer has to cite one of these. null: there is nothing to cite.
-const NOT_FOUND = /\b(?:could not|couldn't|cannot|can't|unable to|did not|didn't|do not|don't|does not|doesn't) (?:\w+ ){0,3}(?:find|see|have|know|contain|locate|include|mention|say|share|provide)\b|\bno (?:[\w'-]+ ){0,5}(?:information|info|mention|records?|details?|references?|entry|entries|messages?|data|evidence|indication|answer|decisions?|sources?|documents?|numbers?|figures?)\b|(?:\bnot|\bnever|n't) (?:\w+ ){0,3}(?:mentioned|stated|specified|recorded|listed|given|provided|available|included|shared|documented|discussed|contained|found|known)\b|\b(?:nobody|no one|nothing|none)\b/;
+export const NOT_FOUND = /\b(?:could not|couldn't|cannot|can't|unable to|did not|didn't|do not|don't|does not|doesn't) (?:\w+ ){0,3}(?:find|see|have|know|contain|locate|include|mention|say|share|provide)\b|\bno (?:[\w'-]+ ){0,5}(?:information|info|mention|records?|details?|references?|entry|entries|messages?|data|evidence|indication|answer|decisions?|sources?|documents?|numbers?|figures?)\b|(?:\bnot|\bnever|n't) (?:\w+ ){0,3}(?:mentioned|stated|specified|recorded|listed|given|provided|available|included|shared|documented|discussed|contained|found|known)\b|\b(?:nobody|no one|nothing|none)\b/;
 const NO_DECISION = /\bno (?:[\w'-]+ ){0,4}(?:decisions?|approvals?|records?|budget)\b|(?:\bnot|\bnever|n't) (?:\w+ ){0,3}(?:confirmed?|approved?|decided)\b|\b(?:nobody|no one)\b/;
-const FIRST_OF_MARCH = /\b1(?:st)?(?: of)? march\b|\bmarch 1(?:st)?\b/;
+export const FIRST_OF = (month) => new RegExp(`\\b1(?:st)?(?: of)? ${month}\\b|\\b${month} 1(?:st)?\\b`);
+const FIRST_OF_MARCH = FIRST_OF('march');
 
 const message = (key) => `message:${key}`;
 const decision = (key) => `decision:${key}`;
