@@ -1,11 +1,11 @@
-import { ChevronDown, ChevronUp, Gavel, HelpCircle } from 'lucide-react';
+import { ChevronDown, ChevronUp, CircleDot, Gavel, HelpCircle } from 'lucide-react';
 import { useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import Modal from '../shared/Modal.jsx';
 import SourceDrawer from '../ai/SourceDrawer.jsx';
 import { isSafeLink } from '../../utils/safeLink.js';
 import { confirmedLine, ENDED } from '../../utils/decisions.js';
-import { citedDecisions, sourceTitle } from '../../utils/sources.js';
+import { chatNote, citedDecisions, githubParts, isGithub, sourceTitle } from '../../utils/sources.js';
 
 // An outside image would be fetched as soon as the answer is shown, and its address could carry chat text.
 const markdownComponents = {
@@ -40,11 +40,14 @@ function AIMessage({ messageItem, documents = [] }) {
   const textContent = messageItem.message || messageItem.content || '';
   const meta = messageItem.meta || messageItem.aiMetadata || {};
   const confidence = meta.confidence || { level: 'LOW', score: 0 };
-  const sources = meta.sources || meta.citations || [];
+  const allSources = meta.sources || meta.citations || [];
+  const sources = allSources.filter((source) => !isGithub(source));
+  const github = allSources.filter(isGithub);
+  const note = chatNote(meta, allSources);
 
   const decisions = citedDecisions(sources);
-  // It measures only the search. Next to a decision it would read as doubt about the decision.
-  const showConfidence = decisions.length === 0;
+  // It measures only the search. Next to a decision or an issue it would read as doubt about that.
+  const showConfidence = decisions.length === 0 && github.length === 0;
 
   const level = confidence.level || 'LOW';
   const scorePercent =
@@ -137,9 +140,30 @@ function AIMessage({ messageItem, documents = [] }) {
           ))}
         </section>
       )}
-      {meta.usesChat && (
+      {github.length > 0 && (
+        <section className="mt-3" aria-label="From GitHub">
+          <p className="text-xs font-bold text-secondaryText">From GitHub ({github[0].repo}), as it was when checked</p>
+          <ul className="mt-1.5 space-y-1.5">
+            {github.map((source) => {
+              const { name, rest } = githubParts(source);
+              return (
+                <li key={source.number ?? 'lookup'} className="flex items-start gap-2 rounded-sm border border-border/60 bg-background px-2 py-1.5 text-sm leading-5 text-primaryText">
+                  <CircleDot className="mt-1 h-3.5 w-3.5 shrink-0 text-secondaryText" aria-hidden="true" />
+                  <span className="min-w-0">
+                    {isSafeLink(source.url)
+                      ? <a href={source.url} target="_blank" rel="noopener noreferrer" className="font-bold text-groupBlue underline">{name}<span className="sr-only"> (opens in a new tab)</span></a>
+                      : <strong>{name}</strong>}
+                    {rest}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
+      {note && (
         <p className="mt-3 rounded-sm border border-warning bg-warning/10 px-2 py-1 text-xs font-bold text-warning">
-          {decisions.length > 0 ? 'The answer may also use chat messages, which are not confirmed decisions' : 'Based on chat messages, not a confirmed decision'}
+          {note}
         </p>
       )}
 

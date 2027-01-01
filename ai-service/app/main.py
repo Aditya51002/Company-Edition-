@@ -12,7 +12,7 @@ from app.apps import AppAccess, AppDetails
 from app.catch_up import CatchUpFailed, catch_up
 from app.config import settings
 from app.errors import public_message, redact
-from app.graph import name_keys, rag_graph, stream_rag_ask
+from app.graph import answer_with_progress, name_keys, rag_graph, stream_rag_ask
 from app.message_index import index_messages
 from app.rag_store import FileRejected, IngestBusy, get_embeddings, ingest_document
 from app.qdrant_store import (
@@ -120,6 +120,7 @@ class AskRequest(BaseModel):
     decisionTotals: DecisionTotals = Field(default_factory=DecisionTotals)
     timeZone: str = Field(default="UTC", max_length=64)
     stream: bool = False
+    progress: bool = False  # events for what is happening, then the whole answer at once
     apps: AppDetails | None = None
     options: AskOptions = Field(default_factory=AskOptions)
 
@@ -261,10 +262,27 @@ async def ask(req: AskRequest, _auth: None = Depends(require_backend_token), x_g
     if req.apps and x_gateway_pass:
         initial_state["apps"] = AppAccess(**req.apps.model_dump(), gatewayPass=SecretStr(x_gateway_pass))
 
-    if req.stream:
+    def reply(result: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "answer": result.get("answer", ""),
+            "confidence": result.get("confidence", {"level": "LOW", "score": 0}),
+            "sources": result.get("citations", []),
+            "model": initial_state["model"],
+            "provider": "groq",
+            "promptVersion": settings.prompt_version,
+            "contextTrimmed": bool(result.get("was_trimmed")),
+            "retryAttempts": result.get("retry_attempts", 0),
+            "usage": result.get("usage", {}),
+        }
+
+    async def progress():
+        async for item in answer_with_progress(initial_state):
+            yield {"event": "complete", "data": reply(item["data"])} if item["event"] == "complete" else item
+
+    if req.stream or req.progress:
         async def event_stream():
             try:
-                async for item in stream_rag_ask(initial_state):
+                async for item in stream_rag_ask(initial_state) if req.stream else progress():
                     yield f"event: {item['event']}\ndata: {json.dumps(item['data'])}\n\n"
             except Exception:
                 yield f"event: error\ndata: {json.dumps({'message': public_message()})}\n\n"
@@ -281,17 +299,7 @@ async def ask(req: AskRequest, _auth: None = Depends(require_backend_token), x_g
         raise HTTPException(status_code=503, detail=public_message()) from exc
     except Exception as exc:
         raise HTTPException(status_code=500, detail=public_message()) from exc
-    return {
-        "answer": result.get("answer", ""),
-        "confidence": result.get("confidence", {"level": "LOW", "score": 0}),
-        "sources": result.get("citations", []),
-        "model": initial_state["model"],
-        "provider": "groq",
-        "promptVersion": settings.prompt_version,
-        "contextTrimmed": bool(result.get("was_trimmed")),
-        "retryAttempts": result.get("retry_attempts", 0),
-        "usage": result.get("usage", {}),
-    }
+    return reply(result)
 
 
 @app.post("/catch-up")

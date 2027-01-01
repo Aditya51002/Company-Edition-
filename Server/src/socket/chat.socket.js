@@ -92,7 +92,7 @@ export function registerChatSocketHandlers({
 				author: socket.user,
 				onEvent: ({ event, data }) => {
 					if (event === SOCKET_EVENTS.AI_THINKING || event === 'ai:thinking') {
-						io.to(room).emit(SOCKET_EVENTS.AI_THINKING, data);
+						socket.emit(SOCKET_EVENTS.AI_THINKING, data); // like errors, only for the person who asked
 					} else if (event === SOCKET_EVENTS.AI_DELTA || event === 'ai:delta') {
 						io.to(room).emit(SOCKET_EVENTS.AI_DELTA, data);
 					} else if (event === SOCKET_EVENTS.AI_COMPLETE || event === 'ai:complete') {

@@ -10,6 +10,7 @@ import eventBus from '../eventBus.service.js';
 import { validateClientMessageId } from '../../validators/message.validator.js';
 import { startAiQuestion } from '../rateLimit.service.js';
 import { appAccess } from '../appPass.service.js';
+import { checkedGithubSources, isGithubSource } from '../githubSources.service.js';
 import { startAiWork } from '../aiSwitch.service.js';
 import * as decisionService from '../decision.service.js';
 import { computeFingerprint, getOrCreateWorkspacePrompt } from './workspacePrompt.service.js';
@@ -55,6 +56,9 @@ async function parseSseStream(response, onEvent) {
 	if (!finalData) throw new DependencyError('AI stream ended without completion payload');
 	return finalData;
 }
+
+// What may be told about a running question. Anything else the AI service sends is not passed on.
+const PHASES = ['retrieving_context', 'checking_github', 'generating_response'];
 
 const isCitable = (message) => message.type === 'text' && !message.askedAi && !message.deleted;
 
@@ -239,7 +243,8 @@ export function createAiOrchestrator({
 				'X-AI-Service-Token': process.env.AI_SERVICE_TOKEN || '',
 				...(apps && { 'X-Gateway-Pass': apps.pass }),
 			},
-			body: JSON.stringify(apps ? { ...payload, apps: apps.details } : payload),
+			// progress: events for what is happening, and the answer whole at the end.
+			body: JSON.stringify(apps ? { ...payload, apps: apps.details, progress: !payload.stream } : payload),
 			signal: AbortSignal.timeout(AI_CONFIG.timeoutMs),
 		});
 
@@ -248,10 +253,12 @@ export function createAiOrchestrator({
 			throw new DependencyError(`AI service error (${resp.status}): ${errText}`);
 		}
 
-		const aiResult = payload.stream
+		const aiResult = payload.stream || resp.headers?.get('content-type')?.includes('text/event-stream')
 			? await parseSseStream(resp, (ev, data) => {
 				if (work.stopped()) throw new AiOffError();
-				emitEvent(ev, { ...data, groupId });
+				if (ev === 'ai:thinking') {
+					if (PHASES.includes(data.phase)) emitEvent(ev, { phase: data.phase, groupId, clientMessageId });
+				} else if (payload.stream) emitEvent(ev, { ...data, groupId }); // else no text may leave before it is checked
 			})
 			: await resp.json();
 
@@ -266,13 +273,16 @@ export function createAiOrchestrator({
 
 		const processingTime = Date.now() - startTime;
 		const confidence = aiResult.confidence || { level: 'LOW', score: 0 };
-		const sources = (await verifiedSources(orgId, groupId, aiResult.sources || []))
+		const given = aiResult.sources || [];
+		const sources = (await verifiedSources(orgId, groupId, given.filter((source) => !isGithubSource(source))))
 			.filter((source) => source.sourceType !== 'decision' || citesOneOf(answerText, [source]));
+		// They belong to the answer as it was written, not to the sentence that replaced it.
+		if (!responseCheck.violatesPolicy) sources.push(...checkedGithubSources(given.filter(isGithubSource), apps?.details.repo));
 		// Said by the app, not the model: the answer may rest on chat, which is not a confirmed decision. The app cannot know
 		// whether a cited decision fits the answer, so one does not remove the note. Neither does an answer that names no source.
 		const sentChat = recentMessages.some(isCitable);
 		const usesChat = sources.some((source) => source.sourceType === 'message')
-			|| (sentChat && (sources.some((source) => source.sourceType === 'decision') || !citesOneOf(answerText, sources)));
+			|| (sentChat && (sources.some((source) => source.sourceType === 'decision' || isGithubSource(source)) || !citesOneOf(answerText, sources)));
 		const trimmed = Boolean(aiResult.contextTrimmed) || (aiResult.retryAttempts || 0) > 0;
 
 		const aiMetadata = {
