@@ -22,6 +22,15 @@ export function toGroupDto(group, { memberCount, documentCount } = {}) {
 	};
 }
 
+// For people outside the group who may join it. AI settings hold free text written for its members.
+export function toDiscoverableGroupDto({ group, ...counts }) {
+	const { aiConfiguration: _members, ...dto } = toGroupDto(group, counts);
+	return dto;
+}
+
+// The reply to a manager's action. Company admins manage groups they are not in, so it holds no details.
+export const toManagedGroupDto = (group) => ({ id: getId(group), ownerId: getId(group.owner), archived: Boolean(group.archived) });
+
 export function toGroupSummaryDto(summary) {
 	return toGroupDto(summary.group, summary);
 }

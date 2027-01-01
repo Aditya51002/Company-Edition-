@@ -1,5 +1,4 @@
 import { toUserDto } from './user.mapper.js';
-import { toGroupDto } from './group.mapper.js';
 
 function getId(value) {
 	// A raw ObjectId's .id is its 12-byte Buffer, so convert ObjectIds before trying .id.
@@ -14,16 +13,18 @@ function visibleText({ type, message, data }) {
 	return { message: 'A file could not be processed. Open Documents to try it again.', data: rest };
 }
 
-export function toNotificationDto(notification) {
+// inGroup: whether the recipient is an active member of the group now. Without that, nothing about the group goes out.
+export function toNotificationDto(notification, { inGroup = false } = {}) {
 	if (!notification) return null;
 	const { message, data } = visibleText(notification);
+	const target = notification.target?.toObject?.() ?? notification.target ?? { type: 'chat', tab: 'chat', id: null };
 
 	const id = getId(notification);
 	return {
 		id,
 		recipientId: getId(notification.recipient),
 		actor: notification.actor ? toUserDto(notification.actor) || { id: getId(notification.actor) } : null,
-		group: notification.group ? toGroupDto(notification.group) || { id: getId(notification.group) } : null,
+		group: inGroup && notification.group ? { id: getId(notification.group), name: notification.group.name } : null,
 		category: notification.category,
 		type: notification.type,
 		title: notification.title,
@@ -34,12 +35,7 @@ export function toNotificationDto(notification) {
 		status: notification.status || 'UNREAD',
 		isRead: notification.status === 'READ',
 		deduplicationKey: notification.deduplicationKey || null,
-		target: notification.target || {
-			type: 'chat',
-			tab: 'chat',
-			groupId: notification.group ? getId(notification.group) : null,
-			id: null,
-		},
+		target: { ...target, groupId: inGroup ? target.groupId ?? getId(notification.group) ?? null : null },
 		data,
 		createdAt: notification.createdAt,
 		updatedAt: notification.updatedAt,
