@@ -28,6 +28,7 @@ const SENT = [
     to: 'GitHub, to read issues',
     items: [
       'Only in a group with a GitHub repo, and only when a question needs it: the name of the repo, and the number of the issue or whether open or closed ones are wanted. Never the question, a message or a member\'s name.',
+      'When an admin tests the connection: the names of the repos in the company\'s list.',
     ],
   },
 ];

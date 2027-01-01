@@ -1,19 +1,39 @@
 import { useCallback, useId, useState } from 'react';
 import { CircleDot } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import groupsApi from '../../api/groups.api.js';
+import orgApi from '../../api/org.api.js';
 import useAuth from '../../hooks/useAuth.jsx';
 import { ADMIN_ROLES } from '../../lib/orgRoles.js';
 import Modal from '../shared/Modal.jsx';
 
-// Shown only where the company has apps: the server leaves githubRepo out otherwise.
-export default function GithubRepoCard({ groupId, repo, onChange }) {
+const INACTIVE = {
+  not_connected: 'GitHub is not connected',
+  not_listed: 'this repo is no longer in the list of the company',
+};
+const errorMessage = (error, fallback) => error.response?.data?.message || fallback;
+
+// Shown only where apps are set up: the server leaves githubRepo out otherwise.
+export default function GithubRepoCard({ groupId, repo, status, onChange }) {
   const { orgRole } = useAuth();
+  const isAdmin = ADMIN_ROLES.includes(orgRole);
   const [isOpen, setIsOpen] = useState(false);
-  const [value, setValue] = useState('');
+  const [choice, setChoice] = useState(null); // the company's repos, or why they cannot be shown
   const [busy, setBusy] = useState(false);
-  const inputId = useId();
+  const selectId = useId();
   const close = useCallback(() => setIsOpen(false), []);
+
+  const open = async () => {
+    setChoice(null);
+    setIsOpen(true);
+    try {
+      const { connection } = await orgApi.github.get();
+      setChoice({ repos: connection?.status === 'connected' ? connection.repos : [] });
+    } catch (error) {
+      setChoice({ repos: [], error: errorMessage(error, 'The repos of your company could not be loaded.') });
+    }
+  };
 
   const run = async (work, done) => {
     setBusy(true);
@@ -22,7 +42,7 @@ export default function GithubRepoCard({ groupId, repo, onChange }) {
       toast.success(done);
       close();
     } catch (error) {
-      toast.error(error.response?.data?.message || 'Could not change the GitHub repo');
+      toast.error(errorMessage(error, 'Could not change the GitHub repo'));
     } finally {
       setBusy(false);
     }
@@ -30,12 +50,15 @@ export default function GithubRepoCard({ groupId, repo, onChange }) {
 
   const save = (event) => {
     event.preventDefault();
-    void run(() => groupsApi.setGithubRepo(groupId, value), 'GitHub repo connected');
+    const chosen = new FormData(event.currentTarget).get('repo');
+    void run(async () => ({ githubRepo: await groupsApi.setGithubRepo(groupId, chosen), githubStatus: 'active' }), 'GitHub repo connected');
   };
 
   const remove = () => {
-    if (window.confirm(`Remove ${repo} from this group? @AI can then no longer read its issues.`)) void run(() => groupsApi.removeGithubRepo(groupId), 'GitHub repo removed');
+    if (window.confirm(`Remove ${repo} from this group? @AI can then no longer read its issues.`)) void run(async () => ({ githubRepo: await groupsApi.removeGithubRepo(groupId), githubStatus: undefined }), 'GitHub repo removed');
   };
+
+  const current = choice?.repos.find((name) => name === repo?.toLowerCase()) || '';
 
   return (
     <section className="space-y-2 rounded-sm border-2 border-border bg-[#0f131b] p-3" aria-label="GitHub">
@@ -44,32 +67,51 @@ export default function GithubRepoCard({ groupId, repo, onChange }) {
           <CircleDot className="h-4 w-4" strokeWidth={2.25} aria-hidden="true" />
           <span>GitHub issues</span>
         </div>
-        {ADMIN_ROLES.includes(orgRole) && (
+        {isAdmin && (
           <button
             type="button"
-            onClick={() => { setValue(repo || ''); setIsOpen(true); }}
+            onClick={open}
             className="rounded-sm border border-border bg-background px-2 py-0.5 text-[10px] font-black uppercase tracking-[0.08em] text-primaryText hover:border-groupBlue"
           >
             {repo ? 'Change' : 'Connect'}
           </button>
         )}
       </div>
-      <p className="text-xs text-primaryText [overflow-wrap:anywhere]">{repo ? <>@AI can read the issues of <strong>{repo}</strong>.</> : 'No GitHub repo is connected.'}</p>
+      {repo && INACTIVE[status] ? (
+        <p className="text-xs text-warning [overflow-wrap:anywhere]">
+          <strong>{repo}</strong> is not active: {INACTIVE[status]}. {isAdmin ? <Link to="/admin/integrations" className="font-bold underline">Open Integrations</Link> : 'A company owner or admin can change that.'}
+        </p>
+      ) : (
+        <p className="text-xs text-primaryText [overflow-wrap:anywhere]">{repo ? <>@AI can read the issues of <strong>{repo}</strong>.</> : 'No GitHub repo is connected.'}</p>
+      )}
 
       <Modal isOpen={isOpen} onClose={close} size="md" sectionLabel="GitHub" title="GitHub repo of this group">
-        <form onSubmit={save} className="space-y-4">
-          <div>
-            <label htmlFor={inputId} className="text-sm font-bold text-primaryText">Repo</label>
-            <input id={inputId} className="brutal-input mt-1 w-full" value={value} onChange={(event) => setValue(event.target.value)} placeholder="owner/name" autoComplete="off" spellCheck={false} maxLength={140} required disabled={busy} />
-          </div>
-          <p className="text-xs leading-5 text-secondaryText">
-            Everyone in this group, also people who join later, can ask @AI about the issues of this repo, even if they have no access to it on GitHub. What fits a question is sent to Groq. Only a company owner or admin can change this. The repo must also be allowed in the gateway.
-          </p>
-          <div className="flex flex-wrap justify-end gap-2">
-            {repo && <button type="button" className="brutal-button border-warning text-warning" disabled={busy} onClick={remove}>Remove</button>}
-            <button type="submit" className="brutal-button" disabled={busy}>Save</button>
-          </div>
-        </form>
+        {!choice && <p role="status" className="text-sm text-secondaryText">Loading the repos of your company...</p>}
+        {choice && (
+          <form onSubmit={save} className="space-y-4">
+            {choice.repos.length > 0 ? (
+              <>
+                <div>
+                  <label htmlFor={selectId} className="text-sm font-bold text-primaryText">Repo</label>
+                  <select id={selectId} name="repo" className="brutal-input mt-1" defaultValue={current} required autoFocus disabled={busy}>
+                    <option value="" disabled>Choose a repo</option>
+                    {choice.repos.map((name) => <option key={name} value={name}>{name}</option>)}
+                  </select>
+                </div>
+                <p className="text-xs leading-5 text-secondaryText">
+                  Everyone in this group, also people who join later, can ask @AI about the issues of this repo, even if they have no access to it on GitHub. What fits a question is sent to Groq. Only a company owner or admin can change this.
+                </p>
+              </>
+            ) : (
+              <p role={choice.error ? 'alert' : 'status'} className="text-sm text-primaryText">{choice.error || 'GitHub is not connected for your company.'}</p>
+            )}
+            <p className="text-xs text-secondaryText">The list comes from <Link to="/admin/integrations" className="font-bold text-primaryText underline">Integrations</Link> in the admin console.</p>
+            <div className="flex flex-wrap justify-end gap-2">
+              {repo && <button type="button" className="brutal-button border-warning text-warning" disabled={busy} onClick={remove}>Remove</button>}
+              {choice.repos.length > 0 && <button type="submit" className="brutal-button" disabled={busy}>Save</button>}
+            </div>
+          </form>
+        )}
       </Modal>
     </section>
   );

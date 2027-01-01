@@ -229,7 +229,7 @@ export default function GroupDetailsPanel({
             </div>
           </div>
 
-          {group?.githubRepo !== undefined && <GithubRepoCard groupId={activeGroupId} repo={group.githubRepo} onChange={onGithubRepoChange} />}
+          {group?.githubRepo !== undefined && <GithubRepoCard groupId={activeGroupId} repo={group.githubRepo} status={group.githubStatus} onChange={onGithubRepoChange} />}
 
           {/* Action: Leave Group */}
           <div className="rounded-sm border-2 border-border bg-[#0f131b] p-2">
