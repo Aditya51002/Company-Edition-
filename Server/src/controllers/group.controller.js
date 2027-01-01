@@ -1,5 +1,5 @@
 import groupService from '../services/group.service.js';
-import { toGroupDto, toGroupSummaryDto } from '../mappers/group.mapper.js';
+import { toDiscoverableGroupDto, toGroupDto, toGroupSummaryDto, toManagedGroupDto } from '../mappers/group.mapper.js';
 import { toMemberDto } from '../mappers/member.mapper.js';
 import { NotImplementedError } from '../utils/AppError.js';
 import asyncHandler from '../utils/asyncHandler.js';
@@ -49,7 +49,7 @@ const browse = asyncHandler(async (req, res) => {
 	return success(res, {
 		message: 'Browse groups fetched successfully',
 		data: {
-			groups: result.groups.map(toCountedGroupDto),
+			groups: result.groups.map(toDiscoverableGroupDto),
 			pagination: {
 				page: result.page,
 				limit: result.limit,
@@ -106,12 +106,12 @@ const removeMember = asyncHandler(async (req, res) => {
 
 const archive = asyncHandler(async (req, res) => {
 	const group = await groupService.archiveGroup({ orgId: req.auth.orgId, groupId: req.params.groupId, actor: req.user, ip: req.ip });
-	return success(res, { message: 'Group archived', data: { group: toGroupDto(group) } });
+	return success(res, { message: 'Group archived', data: { group: toManagedGroupDto(group) } });
 });
 
 const transferOwnership = asyncHandler(async (req, res) => {
 	const group = await groupService.transferGroupOwnership({ orgId: req.auth.orgId, groupId: req.params.groupId, actor: req.user, userId: req.body.userId, ip: req.ip });
-	return success(res, { message: 'Group ownership transferred', data: { group: toGroupDto(group) } });
+	return success(res, { message: 'Group ownership transferred', data: { group: toManagedGroupDto(group) } });
 });
 
 const update = asyncHandler(async () => { throw new NotImplementedError('Group update'); });

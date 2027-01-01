@@ -13,6 +13,7 @@
 - Common passwords are refused when a password is set, never at sign-in.
 - Failed sign-ins are recorded only for a company that exists, with the account id when there is one, and never with anything that was typed.
 - `JWT_SECRET` needs 32 characters or more, checked at startup. Tokens are HS256 only.
+- A notification names its group only by id and name, and only while the person is an active member. This is checked each time it is sent, not when it is made. The list of groups a person may join holds no AI settings, and the reply to archiving a group or passing it on holds only its id, owner and state, because company admins do this for groups they are not in.
 - Audit actions: `auth.login`, `auth.login_failed`, `auth.password_changed`, `auth.logout`, `group.member_added`, `group.member_joined`, `group.ownership_transferred`, `document.deleted`.
 
 **Trade-off.** A new populate of a tenant model needs `fromParent()`, or it fails. The password list is short. A group join costs a second access check.

@@ -31,6 +31,14 @@ export function createNotificationService({ logger = defaultLogger } = {}) {
 		}
 	}
 
+	// Call it after the groups were read: who is removed in between gets no newer name.
+	async function toDtos({ orgId, userId }, notifications) {
+		const groups = notifications.flatMap(({ group }) => group?._id ?? []);
+		const memberships = groups.length ? await GroupMember.find({ orgId, user: userId, group: { $in: groups }, banned: false }).select('group').lean() : [];
+		const mine = new Set(memberships.map(({ group }) => group.toString()));
+		return notifications.map((item) => toNotificationDto(item, { inGroup: mine.has(item.group?._id.toString()) }));
+	}
+
 	async function getUnreadCount({ orgId, userId }) {
 		const count = await Notification.countDocuments({
 			orgId,
@@ -117,8 +125,8 @@ export function createNotificationService({ logger = defaultLogger } = {}) {
 			});
 		}
 
-		await notification.populate([fromParent('actor'), fromParent('group')]);
-		const dto = toNotificationDto(notification);
+		await notification.populate([fromParent('actor'), fromParent('group', 'name')]);
+		const [dto] = await toDtos({ orgId, userId: recipientId }, [notification]);
 
 		// Socket emit
 		emitSocketNotification(recipientId, wasUpdated ? 'notification:updated' : 'notification:new', dto);
@@ -187,7 +195,7 @@ export function createNotificationService({ logger = defaultLogger } = {}) {
 				.sort({ createdAt: -1 })
 				.skip((pageNum - 1) * limitNum)
 				.limit(limitNum)
-				.populate([fromParent('actor'), fromParent('group')])
+				.populate([fromParent('actor'), fromParent('group', 'name')])
 				.lean(),
 			Notification.countDocuments(query),
 			Notification.countDocuments({ orgId, recipient: userId, status: NOTIFICATION_STATUS.UNREAD }),
@@ -196,7 +204,7 @@ export function createNotificationService({ logger = defaultLogger } = {}) {
 		const totalPages = Math.ceil(total / limitNum) || 1;
 
 		return {
-			notifications: items.map(toNotificationDto),
+			notifications: await toDtos({ orgId, userId }, items),
 			unreadCount,
 			pagination: {
 				page: pageNum,
@@ -214,10 +222,10 @@ export function createNotificationService({ logger = defaultLogger } = {}) {
 			{ _id: notificationId, orgId, recipient: userId },
 			{ $set: { status: NOTIFICATION_STATUS.READ, readAt: new Date() } },
 			{ returnDocument: 'after' }
-		).populate([fromParent('actor'), fromParent('group')]);
+		).populate([fromParent('actor'), fromParent('group', 'name')]);
 
 		if (!notification) return null;
-		const dto = toNotificationDto(notification);
+		const [dto] = await toDtos({ orgId, userId }, [notification]);
 
 		emitSocketNotification(userId, 'notification:read', { id: notificationId });
 		await emitUnreadCount(orgId, userId);
