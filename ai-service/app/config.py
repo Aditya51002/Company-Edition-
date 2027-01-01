@@ -25,7 +25,7 @@ class Settings(BaseSettings):
     catch_up_request_tokens: int = Field(default=7000, ge=4000)
     catch_up_tokens_per_minute: int = Field(default=8000, ge=1)
     catch_up_answer_tokens: int = Field(default=2500, ge=200)  # too few and Groq refuses the unfinished answer
-    prompt_version: str = "v1.3"
+    prompt_version: str = "v1.4"
     allowed_models: str = ""
     storage_allowed_hosts: str = "ik.imagekit.io"
     max_ingest_bytes: int = 10485760
