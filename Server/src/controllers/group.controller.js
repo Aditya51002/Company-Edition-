@@ -114,7 +114,17 @@ const transferOwnership = asyncHandler(async (req, res) => {
 	return success(res, { message: 'Group ownership transferred', data: { group: toManagedGroupDto(group) } });
 });
 
+const setGithubRepo = asyncHandler(async (req, res) => {
+	const githubRepo = await groupService.setGithubRepo({ orgId: req.auth.orgId, groupId: req.params.groupId, actor: req.user, repo: req.body.repo, ip: req.ip });
+	return success(res, { message: 'GitHub repo connected', data: { githubRepo } });
+});
+
+const removeGithubRepo = asyncHandler(async (req, res) => {
+	await groupService.setGithubRepo({ orgId: req.auth.orgId, groupId: req.params.groupId, actor: req.user, repo: null, ip: req.ip });
+	return noContent(res);
+});
+
 const update = asyncHandler(async () => { throw new NotImplementedError('Group update'); });
 const remove = asyncHandler(async () => { throw new NotImplementedError('Group deletion'); });
 
-export { addMember, archive, browse, configureAI, create, getAIConfig, getById, join, leave, list, listMembers, remove, removeMember, transferOwnership, update };
+export { addMember, archive, browse, configureAI, create, getAIConfig, getById, join, leave, list, listMembers, remove, removeGithubRepo, removeMember, setGithubRepo, transferOwnership, update };

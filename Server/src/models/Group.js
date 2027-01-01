@@ -33,6 +33,8 @@ const groupSchema = new Schema(
 			capabilities: { type: Schema.Types.Mixed, default: {} },
 			metadata: { type: Schema.Types.Mixed, default: {} },
 		},
+		// "owner/name". Only a company owner or admin sets it, never together with the other group settings.
+		githubRepo: { type: String, default: null },
 		promptTemplate: { type: Schema.Types.ObjectId, ref: 'PromptTemplate', default: null, index: true },
 	},
 	{ timestamps: true, toJSON: { virtuals: true }, toObject: { virtuals: true } }

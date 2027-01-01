@@ -2,6 +2,7 @@ import 'dotenv/config';
 import { createServer } from 'node:http';
 import connectDatabase from './src/config/database.js';
 import app from './src/app.js';
+import { assertAppSettings } from './src/config/apps.js';
 import { assertJwtSecret } from './src/config/jwt.js';
 import { startTemporaryPasswordClock } from './src/services/auth.service.js';
 import Decision from './src/models/Decision.js';
@@ -19,6 +20,7 @@ async function startServer() {
 		throw new Error('AI_SERVICE_TOKEN is not defined');
 	}
 	assertJwtSecret();
+	assertAppSettings();
 	await connectDatabase();
 	await Message.init(); // the unique index that stops double posts must exist before the first send
 	await Decision.init(); // the same for the indexes that allow one active decision per message

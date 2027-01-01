@@ -3,6 +3,7 @@ import Document from '../models/Document.js';
 import Group from '../models/Group.js';
 import GroupMember from '../models/GroupMember.js';
 import presenceService from './presence.services.js';
+import { appSettingsFor } from '../config/apps.js';
 import workspacePromptService from './rag/workspacePrompt.service.js';
 import { GROUP_PERMISSIONS, hasOrgPermission } from '../constants/permissions.js';
 import { GROUP_ROLES, isOrgAdmin, ORG_ROLES } from '../constants/roles.js';
@@ -323,6 +324,20 @@ export function createGroupService({ logger = defaultLogger } = {}) {
 		return group;
 	}
 
+	// repo null removes it. A group role is not enough: employees can create groups, and would reach any repo the gateway can read.
+	async function setGithubRepo({ orgId, groupId, actor, repo, ip }) {
+		await requireOrgGroup(orgId, groupId);
+		if (!isOrgAdmin(actor.orgRole)) throw new AuthorizationError('Only a company owner or admin can choose the GitHub repo of a group');
+		if (repo && !appSettingsFor(orgId)) throw new AuthorizationError('Apps are not set up for your company');
+		const before = await Group.findOneAndUpdate({ _id: groupId, orgId, archived: false }, { $set: { githubRepo: repo } }, { returnDocument: 'before' });
+		if (!before) throw new NotFoundError('Group');
+		const previous = before.githubRepo || null;
+		if (previous !== repo) {
+			audit.record({ orgId, actorId: actor._id, action: repo ? 'group.github_repo_set' : 'group.github_repo_removed', targetType: 'group', targetId: groupId, meta: { ...(repo && { repo }), previous }, ip });
+		}
+		return repo;
+	}
+
 	// Makes newOwnerId the owner (joining them if needed); the previous owner stays as an admin.
 	async function assignGroupOwner({ orgId, group, newOwnerId }) {
 		await GroupMember.updateMany({ orgId, group: group._id, role: GROUP_ROLES.OWNER }, { $set: { role: GROUP_ROLES.ADMIN } });
@@ -379,6 +394,7 @@ export function createGroupService({ logger = defaultLogger } = {}) {
 		listMyGroupIds,
 		listMyGroups,
 		requirePermission,
+		setGithubRepo,
 		verifyMemberAccess,
 	};
 }

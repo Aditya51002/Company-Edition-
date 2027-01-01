@@ -66,6 +66,15 @@ export function validateNewGroup({ name, visibility, departmentId } = {}) {
 	}
 }
 
+// The same form the gateway accepts.
+const GITHUB_REPO = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\/\.{0,2}[A-Za-z0-9_-][A-Za-z0-9._-]{0,99}$/;
+
+export function validateGithubRepoBody(body = {}) {
+	const repo = typeof body?.repo === 'string' ? body.repo.trim() : '';
+	if (!GITHUB_REPO.test(repo)) throw new ValidationError('Write the GitHub repo as owner/name, for example acme/website');
+	return { repo };
+}
+
 export function validateGroupRole(role) {
 	if (role !== undefined && !GROUP_ROLE_VALUES.includes(role)) {
 		throw new ValidationError('Invalid group role');

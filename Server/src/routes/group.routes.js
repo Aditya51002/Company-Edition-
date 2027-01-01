@@ -2,8 +2,8 @@ import { Router } from 'express';
 import authenticate from '../middleware/auth.middleware.js';
 import { validate } from '../middleware/validate.middleware.js';
 import { aiSettingsLimiter, groupCreationLimiter } from '../middleware/rateLimit.middleware.js';
-import { addMember, archive, browse, configureAI, create, getAIConfig, getById, join, leave, list, listMembers, removeMember, transferOwnership } from '../controllers/group.controller.js';
-import { validateAddMemberInput, validateGroupMemberParams, validateGroupParams, validateNewGroup, validateUserIdBody } from '../validators/group.validator.js';
+import { addMember, archive, browse, configureAI, create, getAIConfig, getById, join, leave, list, listMembers, removeGithubRepo, removeMember, setGithubRepo, transferOwnership } from '../controllers/group.controller.js';
+import { validateAddMemberInput, validateGithubRepoBody, validateGroupMemberParams, validateGroupParams, validateNewGroup, validateUserIdBody } from '../validators/group.validator.js';
 import { validatePagination } from '../validators/message.validator.js';
 import { NotImplementedError } from '../utils/AppError.js';
 import asyncHandler from '../utils/asyncHandler.js';
@@ -75,6 +75,14 @@ router.post('/groups/:groupId/archive', authenticate, validate({ params: validat
  * Hand the group to another member (group owner or company admin).
  */
 router.post('/groups/:groupId/transfer-ownership', authenticate, validate({ params: validateGroupParams, body: validateUserIdBody }), transferOwnership);
+
+/**
+ * PUT /api/v1/groups/:groupId/github-repo
+ * DELETE /api/v1/groups/:groupId/github-repo
+ * Connect one GitHub repo, or remove it (company owner or admin only).
+ */
+router.put('/groups/:groupId/github-repo', authenticate, validate({ params: validateGroupParams, body: validateGithubRepoBody }), setGithubRepo);
+router.delete('/groups/:groupId/github-repo', authenticate, validate({ params: validateGroupParams }), removeGithubRepo);
 
 /**
  * GET /api/v1/groups/:groupId/ai/configuration
