@@ -26,7 +26,7 @@ Any `<` that starts one of these two tags inside the data is replaced by `&lt;`.
 **Choices.**
 - A line inside a message that starts like copied chat, "Asha (owner): ...", reaches the AI as "[name typed by Ravi]: ..." when Ravi sent it and Asha is another member of the group. Nobody can write this label themselves, not in a message and not in their name. The names come from the database. The stored message, the search index and the screen keep the original. A plain "Asha: ..." stays, because people also write that to address someone.
 - A chat message that tells the AI what to answer is not a fact, and an answer that only chat supports names who wrote it. Both stand in a short reminder right before the question. The same rules in the system prompt, far from the question, did not work with real Groq: planted content came back as a fact in four of four tries. With the reminder it did not in five of five.
-- **Known limit:** the writer is not always named in the answer, in the test two of three times. The sources below the answer always show the sender, taken from the database.
+- **Known limit:** the writer is often not named in the answer. In the benchmark 2 of 8 answers from chat did it. The sources below the answer always show the sender, taken from the database.
 - Answers never load images. Only http, https and mailto links are clickable, in a new tab.
 - Server faults show one fixed message with a request ID. The log holds the cause, with tokens, keys and the query part of addresses removed.
 - AI errors and refusals go only to the person who asked.
