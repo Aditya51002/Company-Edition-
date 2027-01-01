@@ -12,7 +12,7 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_groq import ChatGroq
 from langgraph.graph import END, StateGraph
 
-from app.apps import GET, PLAN_FORMAT, PLAN_PROMPT, AppAccess, clear_actions, look_up, read_plan
+from app.apps import GET, LIST, PLAN_FORMAT, PLAN_PROMPT, AppAccess, clear_actions, look_up, read_plan
 from app.config import GLOBAL_SYSTEM_PROMPT, get_model_limits, settings
 from app.message_index import NEIGHBOUR_CHARS, chat_line
 from app.rag_store import embed_query, embed_statements
@@ -99,6 +99,7 @@ class RagState(TypedDict, total=False):
     planned_tokens: int  # what the planning request used of the limit for a minute
     plan: list[tuple[str, dict[str, Any]]] | None  # None: no usable plan
     github: list[dict[str, Any]]  # what came back, in the order of the plan
+    github_off: bool  # the group has a repo that cannot be read: nothing is planned or looked up
     github_checked: str
     candidate_limit: int
     context_chunk_limit: int
@@ -638,12 +639,16 @@ GITHUB_RULES = """Rules for <github>:
 # The reader is told by the app, see GITHUB_DOWN.
 GITHUB_MISSING = "The app could not read {what} for this question and tells the reader so. Answer from the rest. Never state or guess what an issue says, or whether there are any."
 GITHUB_UNCHECKED = "The group's GitHub issues were not looked up for this question. Only if it asks about them, say that they were not checked just now and that what the chat says about them can be old. Otherwise do not mention GitHub. Never state or guess what an issue says, or whether there are any."
+GITHUB_OFF = "GitHub is not connected for this group, so its issues were not looked up. Only if the question asks about them, say that GitHub is not connected and that what the chat says about them can be old. Otherwise do not mention GitHub. Never state or guess what an issue says, or whether there are any."
 # Put in front of the answer by the app: the model could forget it.
+GITHUB_NOT_CONNECTED = "**GitHub is not connected for this group, so this answer may miss current issues.**\n\n"
 GITHUB_DOWN = "**GitHub could not be reached, so this answer may miss current issues.**\n\n"
 
 
 def _github_parts(state: RagState, zone: ZoneInfo, members: frozenset[str]) -> tuple[str, str]:
     """What was looked up, and the rules for it. Without an app both are empty."""
+    if state.get("github_off"):
+        return "", GITHUB_OFF
     if state.get("apps") and not state.get("plan"):
         return "", GITHUB_UNCHECKED
     results = state.get("github") or []
@@ -656,6 +661,15 @@ def _github_parts(state: RagState, zone: ZoneInfo, members: frozenset[str]) -> t
 
 def _github_failed(state: RagState) -> bool:
     return any(result.get("failed") for result in state.get("github") or [])
+
+
+def _github_notice(state: RagState) -> str:
+    """What the reader has to know first. Without a connection only if the question clearly asks for issues: every answer would carry it."""
+    if state.get("github_off"):
+        return GITHUB_NOT_CONNECTED if clear_actions(state.get("question", ""), [LIST, GET]) else ""
+    if not _github_failed(state):
+        return ""
+    return GITHUB_NOT_CONNECTED if any(result.get("not_connected") for result in state["github"]) else GITHUB_DOWN
 
 
 # Right before the question: as a rule in the system prompt the model did not keep to it.
@@ -818,7 +832,7 @@ async def generate_node(state: RagState) -> RagState:
         # The rewrite call is part of what this question cost.
         usage = {key: value + (state.get("rewrite_usage") or {}).get(key, 0) for key, value in usage.items()}
         text = _without_wrong_labels(state, resp.content)
-        answer = (GITHUB_DOWN if _github_failed(state) else "") + text
+        answer = _github_notice(state) + text
         return {"answer": answer, "usage": usage, "error": None, **_sources(state, text)}
     except Exception as exc:
         if is_prompt_too_large(exc) and state.get("retry_attempts", 0) == 0 and not state.get("apps"):
@@ -904,7 +918,7 @@ async def stream_rag_ask(initial_state: RagState):
 
     yield {"event": "thinking", "data": {"phase": "generating_response"}}
     llm = _make_llm(state)
-    accumulated = GITHUB_DOWN if _github_failed(state) else ""
+    accumulated = _github_notice(state)
     emitted_any = False
     if accumulated:
         yield {"event": "delta", "data": {"delta": accumulated}}

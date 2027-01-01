@@ -67,7 +67,7 @@ export function validateNewGroup({ name, visibility, departmentId } = {}) {
 }
 
 // The same form the gateway accepts.
-const GITHUB_REPO = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\/\.{0,2}[A-Za-z0-9_-][A-Za-z0-9._-]{0,99}$/;
+export const GITHUB_REPO = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\/\.{0,2}[A-Za-z0-9_-][A-Za-z0-9._-]{0,99}$/;
 
 export function validateGithubRepoBody(body = {}) {
 	const repo = typeof body?.repo === 'string' ? body.repo.trim() : '';

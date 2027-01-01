@@ -474,6 +474,27 @@ def test_a_gateway_that_fails_leaves_the_chat_and_a_note(name, caplog):
         assert secret not in caplog.text + answer + str(world.prompts)
 
 
+def test_a_connection_that_is_gone_is_called_not_connected():
+    world = World([OPEN, "ok"], refusal("NOT_CONNECTED"))
+    answer = world.ask()["answer"]
+    assert answer == graph.GITHUB_NOT_CONNECTED + "ok" and "GitHub is not connected" in answer and "could not be reached" not in answer
+
+
+def test_a_group_known_to_have_no_connection_costs_no_planning_request_and_says_so():
+    for question, start in (("Which issues are open?", graph.GITHUB_NOT_CONNECTED), ("What does GitHub issue #3 say?", graph.GITHUB_NOT_CONNECTED), ("Which database do we use?", "")):
+        world = World(["ok"])
+        assert world.ask(question, access=False, github_off=True)["answer"] == start + "ok"
+        assert len(world.prompts) == 1 and world.calls == [] and graph.GITHUB_OFF in world.user_prompt
+
+
+def test_the_backend_can_say_that_github_is_not_connected():
+    for stream in (False, True):
+        with World(["ok"]) as world, patch.object(settings, "ai_service_token", "t"):
+            body = {"orgId": "a", "groupId": "g", "question": "Which issues are open?", "githubNotConnected": True, "apps": DETAILS, "stream": stream}
+            sent = TestClient(main.app).post("/ask", json=body, headers={"X-AI-Service-Token": "t", "X-Gateway-Pass": PASS})
+        assert sent.status_code == 200 and "GitHub is not connected" in sent.text and len(world.prompts) == 1 and world.calls == []
+
+
 def test_another_issue_than_the_one_asked_for_is_not_shown():
     world = World([plan((GET, "all", 3)), "ok"], reply(issue(4)))
     assert world.ask()["answer"].startswith(graph.GITHUB_DOWN) and "issue #4" not in world.user_prompt

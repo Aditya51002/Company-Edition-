@@ -6,6 +6,7 @@ import { io as connectClient } from 'socket.io-client';
 import mongoose from 'mongoose';
 import request from 'supertest';
 import Document from '../src/models/Document.js';
+import { startFakeGateway } from './helpers/fakeGateway.js';
 import { startTestEnv, stopTestEnv } from './helpers/testEnv.js';
 import Group from '../src/models/Group.js';
 import { initializeSocketServer } from '../src/socket/index.js';
@@ -13,6 +14,7 @@ import { checkedGithubSources } from '../src/services/githubSources.service.js';
 
 const AT = '2027-01-01T10:00:00.000Z';
 const REPO = 'tea/web';
+const SECRET = 'made-up-pass-secret-for-the-tests-only';
 const issue = (number, more = {}) => ({ sourceType: 'github_issue', repo: REPO, number, title: 'Dark mode', state: 'open', checkedAt: AT, ...more });
 const lookup = { sourceType: 'github_lookup', repo: REPO, checkedAt: AT };
 const readyLookup = { ...lookup, app: 'github', url: 'https://github.com/tea/web/issues' };
@@ -22,11 +24,13 @@ let app;
 let server;
 let address;
 let realFetch;
+let gateway;
 const sockets = [];
 
 before(async () => {
 	app = await startTestEnv();
 	realFetch = globalThis.fetch;
+	gateway = await startFakeGateway(SECRET);
 	server = createServer(app);
 	initializeSocketServer(server);
 	server.listen(0);
@@ -36,6 +40,7 @@ before(async () => {
 after(async () => {
 	sockets.forEach((socket) => socket.close());
 	server.close();
+	gateway.stop();
 	await stopTestEnv();
 });
 
@@ -55,7 +60,8 @@ async function team({ repo = REPO } = {}) {
 	const made = await call(asha, 'post', '/org/users', { name: 'Ravi', loginId: 'ravi' });
 	const first = await call(null, 'post', '/auth/login', { orgSlug: slug, loginId: 'ravi', password: made.temporaryPassword });
 	const { token } = await call(first, 'post', '/auth/change-password', { currentPassword: made.temporaryPassword, newPassword: 'ravi-own-pass-1' });
-	Object.assign(process.env, { GATEWAY_URL: 'http://gateway.test/mcp', GATEWAY_PASS_SECRET: 'made-up-pass-secret-for-the-tests-only', GATEWAY_ORG_ID: asha.orgId });
+	Object.assign(process.env, { GATEWAY_URL: gateway.url, GATEWAY_PASS_SECRET: SECRET });
+	gateway.connect(asha.orgId, [REPO]);
 	const group = (await call(asha, 'post', '/groups', { name: 'Web', visibility: 'private' })).group.id;
 	await call(asha, 'post', `/groups/${group}/members`, { userId: made.user.id });
 	if (repo) await call(asha, 'put', `/groups/${group}/github-repo`, { repo });

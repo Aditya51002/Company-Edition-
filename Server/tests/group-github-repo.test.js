@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import jwt from 'jsonwebtoken';
 import mongoose from 'mongoose';
 import request from 'supertest';
+import { startFakeGateway } from './helpers/fakeGateway.js';
 import { startTestEnv, stopTestEnv } from './helpers/testEnv.js';
 import { assertAppSettings } from '../src/config/apps.js';
 import AuditLog from '../src/models/AuditLog.js';
@@ -11,8 +12,9 @@ import { redact } from '../src/utils/redact.js';
 
 const PASSWORD = 'correct-horse-1';
 const SECRET = 'made-up-pass-secret-for-the-tests-only';
-const URL_ = 'http://gateway.test/mcp';
+const LISTED = ['tea/web', 'tea/app'];
 let app;
+let gateway;
 let A;
 let B;
 let realFetch;
@@ -68,9 +70,14 @@ before(async () => {
 	realFetch = globalThis.fetch;
 	A = await company('apps-a');
 	B = await company('apps-b');
+	gateway = await startFakeGateway(SECRET);
+	gateway.connect(A.orgId, LISTED);
 });
-beforeEach(() => Object.assign(process.env, { GATEWAY_URL: URL_, GATEWAY_PASS_SECRET: SECRET, GATEWAY_ORG_ID: A.orgId }));
-after(stopTestEnv);
+beforeEach(() => Object.assign(process.env, { GATEWAY_URL: gateway.url, GATEWAY_PASS_SECRET: SECRET }));
+after(async () => {
+	gateway.stop();
+	await stopTestEnv();
+});
 
 test('only a company owner or admin sets or removes the repo, and members see it', async () => {
 	const group = await newGroup(A);
@@ -130,7 +137,7 @@ test('a question carries a pass of 2 minutes for this group, this person and thi
 		iss: 'collix-backend', aud: 'mcp-gateway', iat: claims.iat, nbf: claims.iat, exp: claims.iat + 120,
 		orgId: A.orgId, groupId: group, userId: A.mia.id, actions, repos: ['tea/web'],
 	});
-	assert.deepEqual(apps, { gatewayUrl: URL_, repo: 'tea/web', actions });
+	assert.deepEqual(apps, { gatewayUrl: gateway.url, repo: 'tea/web', actions });
 	assert.doesNotMatch(JSON.stringify(sent.body), /eyJ|made-up-pass|secret|evil/);
 });
 
@@ -155,13 +162,13 @@ test('another company, a person who is not in the group, and a question over the
 		assert.ok([403, 404].includes(res.status));
 		assert.deepEqual(calls, []);
 	}
-	// A company the gateway does not serve cannot set one, and one that is stored anyway stays unused.
+	// A company without a connection of its own cannot set one, and one that is stored anyway stays unused.
 	const theirs = await newGroup(B);
-	assert.equal((await setRepo(B.owner, theirs)).status, 403);
+	assert.equal((await setRepo(B.owner, theirs)).status, 409);
 	await Group.updateOne({ _id: theirs, orgId: B.orgId }, { $set: { githubRepo: 'tea/web' } });
-	const { res, pass, apps } = await ask(B.owner, theirs);
-	assert.deepEqual([res.status, pass, apps], [200, undefined, undefined]);
-	assert.equal('githubRepo' in (await ok(B.owner, 'get', `/groups/${theirs}`)).group, false);
+	const { res, pass, apps, sent } = await ask(B.owner, theirs);
+	assert.deepEqual([res.status, pass, apps, sent.body.githubNotConnected], [200, undefined, undefined, true]);
+	assert.equal((await ok(B.owner, 'get', `/groups/${theirs}`)).group.githubStatus, 'not_connected');
 
 	let last;
 	for (let i = 0; i < 11; i += 1) last = await ask(A.mia, group);
@@ -205,15 +212,15 @@ test('the pass is in no reply, log or database record, also when the AI service 
 	for (const secret of [good.pass, bad.pass, good.pass.split('.')[2], SECRET]) assert.ok(!everything.includes(secret));
 });
 
-test('without all three settings apps are off and everything works as before', async () => {
+test('without both settings apps are off and everything works as before', async () => {
 	const group = await newGroup(A);
 	await setRepo(A.owner, group);
-	for (const name of ['GATEWAY_URL', 'GATEWAY_PASS_SECRET', 'GATEWAY_ORG_ID']) {
+	for (const name of ['GATEWAY_URL', 'GATEWAY_PASS_SECRET']) {
 		const value = process.env[name];
 		process.env[name] = ' ';
 		assert.doesNotThrow(assertAppSettings);
-		const { res, pass, apps } = await ask(A.owner, group);
-		assert.deepEqual([res.status, pass, apps], [200, undefined, undefined], name);
+		const { res, pass, apps, sent } = await ask(A.owner, group);
+		assert.deepEqual([res.status, pass, apps, sent.body.githubNotConnected], [200, undefined, undefined, undefined], name);
 		assert.equal('githubRepo' in (await ok(A.owner, 'get', `/groups/${group}`)).group, false);
 		assert.equal((await setRepo(A.owner, group)).status, 403);
 		process.env[name] = value;
@@ -225,7 +232,7 @@ test('the server refuses a weak or shared pass secret, and never uses or names o
 	const group = await newGroup(A);
 	await setRepo(A.owner, group);
 	const login = process.env.JWT_SECRET;
-	const wrong = [['GATEWAY_PASS_SECRET', 'x'.repeat(31)], ['GATEWAY_URL', 'gateway:8200'], ['GATEWAY_URL', 'file:///etc/passwd'], ['GATEWAY_ORG_ID', 'apps-a'], ['JWT_SECRET', SECRET]];
+	const wrong = [['GATEWAY_PASS_SECRET', 'x'.repeat(31)], ['GATEWAY_URL', 'gateway:8200'], ['GATEWAY_URL', 'file:///etc/passwd'], ['GATEWAY_URL', 'https://name:pass@gateway.example.com/mcp'], ['JWT_SECRET', SECRET]];
 	for (const [name, value] of wrong) {
 		const before = process.env[name];
 		process.env[name] = value;
@@ -235,4 +242,20 @@ test('the server refuses a weak or shared pass secret, and never uses or names o
 	}
 	assert.equal(process.env.JWT_SECRET, login);
 	assert.equal(redact(`x ${SECRET} y`), 'x [redacted] y');
+});
+
+test('plain http is refused unless the gateway is on this computer or a private network', () => {
+	const allowed = (url) => {
+		process.env.GATEWAY_URL = url;
+		try {
+			assertAppSettings();
+			return true;
+		} catch (error) {
+			assert.match(error.message, /must start with https/);
+			return false;
+		}
+	};
+	for (const host of ['127.0.0.1:8200', 'localhost:8200', '10.1.2.3', '172.16.0.1', '172.31.255.1', '192.168.1.5', '[::1]:8200', '[fd00::5]', 'gateway:8200', 'gateway.internal']) assert.equal(allowed(`http://${host}/mcp`), true, host);
+	for (const host of ['gateway.example.com', '8.8.8.8', '172.32.0.1', '11.0.0.1', '[2001:db8::1]', '[::ffff:8.8.8.8]', 'localhost.example.com', '127.0.0.1.example.com', '10.0.0.1.nip.io', '134744072']) assert.equal(allowed(`http://${host}/mcp`), false, host);
+	assert.equal(allowed('https://gateway.example.com/mcp'), true);
 });

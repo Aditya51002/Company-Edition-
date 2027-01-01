@@ -1,10 +1,11 @@
-import { Building2, ScrollText, Settings, Users } from 'lucide-react';
+import { Building2, Plug, ScrollText, Settings, Users } from 'lucide-react';
 import { NavLink, Outlet } from 'react-router-dom';
 import useAuth from '../../hooks/useAuth.jsx';
 
 const NAV = [
   { to: '/admin/employees', label: 'Employees', icon: Users },
   { to: '/admin/departments', label: 'Departments', icon: Building2 },
+  { to: '/admin/integrations', label: 'Integrations', icon: Plug },
   { to: '/admin/settings', label: 'Settings', icon: Settings },
   { to: '/admin/audit-log', label: 'Audit log', icon: ScrollText },
 ];

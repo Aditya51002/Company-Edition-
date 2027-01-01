@@ -7,6 +7,7 @@ import AdminLayout from './pages/admin/AdminLayout.jsx';
 import AuditLogPage from './pages/admin/AuditLogPage.jsx';
 import DepartmentsPage from './pages/admin/DepartmentsPage.jsx';
 import EmployeesPage from './pages/admin/EmployeesPage.jsx';
+import IntegrationsPage from './pages/admin/IntegrationsPage.jsx';
 import OrgSettingsPage from './pages/admin/OrgSettingsPage.jsx';
 import useAuth from './hooks/useAuth.jsx';
 import MainLayout from './layouts/MainLayout.jsx';
@@ -49,6 +50,7 @@ function App() {
             <Route index element={<Navigate to="/admin/employees" replace />} />
             <Route path="employees" element={<EmployeesPage />} />
             <Route path="departments" element={<DepartmentsPage />} />
+            <Route path="integrations" element={<IntegrationsPage />} />
             <Route path="settings" element={<OrgSettingsPage />} />
             <Route path="audit-log" element={<AuditLogPage />} />
           </Route>

@@ -1,4 +1,4 @@
-import { appSettingsFor } from '../config/apps.js';
+import { appSettings } from '../config/apps.js';
 
 function getId(value) {
 	// A raw ObjectId's .id is its 12-byte Buffer, so convert ObjectIds before trying .id.
@@ -6,7 +6,7 @@ function getId(value) {
 	return value?.id || value?._id?.toString?.() || value?._id || value?.toString?.();
 }
 
-export function toGroupDto(group, { memberCount, documentCount } = {}) {
+export function toGroupDto(group, { memberCount, documentCount, githubStatus } = {}) {
 	if (!group) return null;
 	return {
 		id: getId(group),
@@ -16,8 +16,9 @@ export function toGroupDto(group, { memberCount, documentCount } = {}) {
 		visibility: group.visibility,
 		departmentId: group.departmentId ? getId(group.departmentId) : null,
 		aiConfiguration: group.aiConfiguration || undefined,
-		// Left out where the company has no apps.
-		...(appSettingsFor(group.orgId) ? { githubRepo: group.githubRepo || null } : {}),
+		// Left out where apps are off.
+		...(appSettings() ? { githubRepo: group.githubRepo || null } : {}),
+		...(githubStatus ? { githubStatus } : {}),
 		ownerId: getId(group.owner),
 		createdAt: group.createdAt,
 		archived: Boolean(group.archived),
