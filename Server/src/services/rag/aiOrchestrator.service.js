@@ -10,6 +10,7 @@ import eventBus from '../eventBus.service.js';
 import { validateClientMessageId } from '../../validators/message.validator.js';
 import { startAiQuestion } from '../rateLimit.service.js';
 import { appAccess } from '../appPass.service.js';
+import { repoStatus } from '../gateway.service.js';
 import { checkedGithubSources, isGithubSource } from '../githubSources.service.js';
 import { startAiWork } from '../aiSwitch.service.js';
 import * as decisionService from '../decision.service.js';
@@ -198,17 +199,19 @@ export function createAiOrchestrator({
 
 		const recentLimit = Math.min(AI_CONFIG.retrieval.recentMessagesLimit, 50);
 		const { currentDecisionsLimit, pastDecisionsLimit } = AI_CONFIG.retrieval;
-		const [recentMessages, memberNames, current, past] = await Promise.all([
+		const [recentMessages, memberNames, current, past, githubStatus] = await Promise.all([
 			messages.getRecentConversation({ orgId, groupId, limit: recentLimit, excludeId: asked._id }),
 			messages.memberNames(orgId, groupId),
 			// Both check the membership again.
 			decisions.listDecisions({ orgId, groupId, userId, status: 'active', page: 1, limit: currentDecisionsLimit }),
 			decisions.listDecisions({ orgId, groupId, userId, status: 'past', page: 1, limit: pastDecisionsLimit }),
+			repoStatus(orgId, group.githubRepo),
 		]);
 
 		const shownDecisions = [...current.items, ...past.items];
 		const originals = shownDecisions.length ? await messages.findSources({ orgId, groupId, messageIds: shownDecisions.map(({ messageId }) => messageId) }) : new Map();
 
+		const githubOff = githubStatus === 'not_connected' || githubStatus === 'not_listed';
 		const payload = {
 			orgId: group.orgId.toString(),
 			groupId: groupId.toString(),
@@ -231,11 +234,13 @@ export function createAiOrchestrator({
 			// Streamed deltas would reach clients before validateResponse runs, so only stream when code output is allowed.
 			stream: Boolean(stream) && isCapabilityEnabledInConfig(group?.aiConfiguration, 'CODE_REVIEW'),
 			options: aiOptions,
+			// Known beforehand, so no request to Groq is spent on planning a lookup that cannot work.
+			...(githubOff && { githubNotConnected: true }),
 		};
 
 		if (!(await work.isCurrent())) throw new AiOffError();
 		// Signed last: everything that can refuse the question has been checked. In a header, so it is never part of the body.
-		const apps = appAccess({ orgId, groupId, userId, repo: group.githubRepo });
+		const apps = githubOff ? null : appAccess({ orgId, groupId, userId, repo: group.githubRepo });
 		const resp = await fetch(`${AI_SERVICE_URL}/ask`, {
 			method: 'POST',
 			headers: {

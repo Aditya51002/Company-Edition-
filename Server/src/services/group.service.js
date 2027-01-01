@@ -3,7 +3,7 @@ import Document from '../models/Document.js';
 import Group from '../models/Group.js';
 import GroupMember from '../models/GroupMember.js';
 import presenceService from './presence.services.js';
-import { appSettingsFor } from '../config/apps.js';
+import { connectionStatus, isListed, repoStatus } from './gateway.service.js';
 import workspacePromptService from './rag/workspacePrompt.service.js';
 import { GROUP_PERMISSIONS, hasOrgPermission } from '../constants/permissions.js';
 import { GROUP_ROLES, isOrgAdmin, ORG_ROLES } from '../constants/roles.js';
@@ -32,7 +32,7 @@ export function discoverableGroupFilter(user) {
 	};
 }
 
-function isDiscoverableBy(group, user) {
+export function isDiscoverableBy(group, user) {
 	if (group.visibility === 'org') return true;
 	if (group.visibility !== 'department' || !group.departmentId) return false;
 	return (user.departmentIds || []).some((id) => idString(id) === idString(group.departmentId));
@@ -242,7 +242,7 @@ export function createGroupService({ logger = defaultLogger } = {}) {
 		const group = await requireOrgGroup(orgId, groupId);
 		const members = await listMembers({ orgId, groupId, requesterId, orgRole });
 		const [{ memberCount, documentCount }] = await withCounts(orgId, [group]);
-		return { group, memberCount, documentCount, members };
+		return { group, memberCount, documentCount, members, githubStatus: await repoStatus(orgId, group.githubRepo) };
 	}
 
 	async function listMyGroups({ orgId, userId, page = 1, limit = 30 }) {
@@ -324,11 +324,15 @@ export function createGroupService({ logger = defaultLogger } = {}) {
 		return group;
 	}
 
-	// repo null removes it. A group role is not enough: employees can create groups, and would reach any repo the gateway can read.
+	// repo null removes it. A group role is not enough: employees can create groups, and would reach any repo of the company.
 	async function setGithubRepo({ orgId, groupId, actor, repo, ip }) {
 		await requireOrgGroup(orgId, groupId);
 		if (!isOrgAdmin(actor.orgRole)) throw new AuthorizationError('Only a company owner or admin can choose the GitHub repo of a group');
-		if (repo && !appSettingsFor(orgId)) throw new AuthorizationError('Apps are not set up for your company');
+		if (repo) {
+			const connection = await connectionStatus(orgId);
+			if (connection.status !== 'connected') throw new ConflictError('GitHub is not connected. Connect it in the admin console, under Integrations.');
+			if (!isListed(connection, repo)) throw new ValidationError('This repo is not in the list of your company. Add it in the admin console, under Integrations.');
+		}
 		const before = await Group.findOneAndUpdate({ _id: groupId, orgId, archived: false }, { $set: { githubRepo: repo } }, { returnDocument: 'before' });
 		if (!before) throw new NotFoundError('Group');
 		const previous = before.githubRepo || null;

@@ -30,6 +30,7 @@ export const limitMessages = createLimit(LIMITS.messagesPerMinute, MINUTE, 'You 
 export const limitUploads = createLimit(LIMITS.uploadsPerHour, HOUR, 'Too many uploads');
 export const limitGroupCreation = createLimit(LIMITS.groupsPerHour, HOUR, 'Too many new groups');
 export const limitAiSettings = createLimit(LIMITS.aiSettingsPerHour, HOUR, 'You are saving AI settings too often');
+export const limitIntegrations = createLimit(LIMITS.integrationsPerMinute, MINUTE, 'Too many requests');
 
 const limitAiUser = createLimit(LIMITS.aiPerUserPerMinute, MINUTE, 'Too many AI questions');
 const limitAiCompany = createLimit(LIMITS.aiPerCompanyPerMinute, MINUTE, 'Your company has asked too many AI questions');

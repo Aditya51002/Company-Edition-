@@ -122,6 +122,7 @@ class AskRequest(BaseModel):
     stream: bool = False
     progress: bool = False  # events for what is happening, then the whole answer at once
     apps: AppDetails | None = None
+    githubNotConnected: bool = False  # the group has a repo, but the backend knows it cannot be read
     options: AskOptions = Field(default_factory=AskOptions)
 
 
@@ -259,7 +260,9 @@ async def ask(req: AskRequest, _auth: None = Depends(require_backend_token), x_g
         "context_chunk_limit": opts.contextChunkLimit or settings.ai_context_chunk_limit,
     }
 
-    if req.apps and x_gateway_pass:
+    if req.githubNotConnected:
+        initial_state["github_off"] = True
+    elif req.apps and x_gateway_pass:
         initial_state["apps"] = AppAccess(**req.apps.model_dump(), gatewayPass=SecretStr(x_gateway_pass))
 
     def reply(result: dict[str, Any]) -> dict[str, Any]:

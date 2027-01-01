@@ -24,6 +24,7 @@ export function readLimits(env) {
 		messagesPerMinute: wholeNumber(env, 'MESSAGE_LIMIT_PER_MINUTE', 60),
 		uploadsPerHour: wholeNumber(env, 'UPLOAD_LIMIT_PER_HOUR', 30),
 		groupsPerHour: wholeNumber(env, 'GROUP_CREATE_LIMIT_PER_HOUR', 20),
+		integrationsPerMinute: wholeNumber(env, 'INTEGRATION_LIMIT_PER_MINUTE', 30),
 		loginPerIp: wholeNumber(env, 'LOGIN_IP_LIMIT', 50),
 		loginPerAccount: wholeNumber(env, 'LOGIN_ACCOUNT_LIMIT', 100),
 	});

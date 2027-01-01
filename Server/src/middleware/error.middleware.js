@@ -64,6 +64,12 @@ function normalizeError(error) {
 		return normalizeMulterError(error);
 	}
 
+	// From reading the body. Its text quotes the body, which can hold a password or a token.
+	if (error?.type?.startsWith?.('entity.')) {
+		const tooLarge = error.type === 'entity.too.large';
+		return { statusCode: tooLarge ? 413 : 400, code: 'INVALID_BODY', message: tooLarge ? 'The request is too large' : 'The request could not be read' };
+	}
+
 	if (error instanceof AppError) {
 		return {
 			statusCode: error.statusCode,

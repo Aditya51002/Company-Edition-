@@ -159,7 +159,7 @@ async def look_up(access: AppAccess, actions: list[tuple[str, dict[str, Any]]]) 
             return await asyncio.wait_for(_run(http, access, action, wanted), APP_SECONDS)
         except Exception as exc:  # also a broken reply: the person still gets an answer from the chat
             logger.warning("App action %s failed (%s)", action, exc if isinstance(exc, AppFailed) else type(exc).__name__)
-            return {"action": action, **wanted, "failed": True}
+            return {"action": action, **wanted, "failed": True, "not_connected": str(exc) == "NOT_CONNECTED"}
 
     # No proxy from the environment and no redirects: the pass goes to the gateway only.
     async with httpx.AsyncClient(timeout=APP_SECONDS, trust_env=False, follow_redirects=False) as http:
