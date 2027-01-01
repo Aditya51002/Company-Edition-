@@ -16,7 +16,7 @@ export function checkedGithubSources(sources, repo) {
 		if (seen.has(key) || seen.size === MAX_SOURCES) return [];
 		if (sourceType === 'github_lookup') {
 			seen.add(key);
-			return [common];
+			return [{ ...common, url: `https://github.com/${repo}/issues` }];
 		}
 		if (!Number.isSafeInteger(number) || number < 1 || typeof title !== 'string' || !['open', 'closed'].includes(state)) return [];
 		seen.add(key);

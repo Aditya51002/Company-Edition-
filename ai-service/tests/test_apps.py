@@ -411,6 +411,20 @@ def test_other_source_numbers_stay(text, kept):
     assert cited(result) == kept and result["answer"] == text
 
 
+@pytest.mark.parametrize("label", ["[Source github]", "[Source: GitHub]", "[Source <github>]", "[sources github]", "\u3010Source\u202fgithub\u3011"])
+def test_a_label_that_names_github_as_a_source_is_removed(label):
+    # Seen with the real model, at the end of a right answer.
+    result = answered(f"Meera wrote it [Source 2].\n\nGitHub issue #2 {label} is open.  \n{label}", 2)
+    assert result["answer"] == "Meera wrote it [Source 2].\n\nGitHub issue #2 is open." and cited(result) == ["m2"]
+    alone = World([plan(), f"Not checked. {label}"]).ask("Is the payment bug fixed?")  # the note about GitHub can lead to it too
+    assert alone["answer"] == "Not checked."
+
+
+@pytest.mark.parametrize("text", ["[Source 1] and [Source 2]", "[Source github](https://x.test) is a link", "The source: GitHub", "[GitHub issue #2]", "Two lines  \nhere.\n"])
+def test_real_labels_and_ordinary_words_stay(text):
+    assert answered(text, 7)["answer"] == text
+
+
 def test_without_a_lookup_an_answer_is_left_as_it_is():
     text = "GitHub issue #2 [Source 2]"
     assert cited(World([text]).ask(access=False, recent_messages=CHAT)) == ["m2"]
